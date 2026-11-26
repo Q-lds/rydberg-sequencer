@@ -8,6 +8,8 @@
   <title>Rydberg Sequencer</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="physics.js"></script>
+  <script defer src="midi-examples.js"></script>
+  <script defer src="quantum-view.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -15,11 +17,12 @@
     <header class="page-header">
       <div>
         <h1>Rydberg Sequencer</h1>
-        <p>Ideal Rydberg blockade simulation · <a href="#how-it-works">How it works</a></p>
+        <p>Five quantum evolution models · <a href="#how-it-works">How it works</a></p>
       </div>
       <div class="header-controls">
+        <span data-ui="pass-status" class="subtle" aria-live="polite" hidden></span>
         <label class="loop-toggle">
-          <input data-ui="loop" type="checkbox">
+          <input data-ui="loop" type="checkbox" checked>
           <span>Loop phrase</span>
           <span class="loop-state" aria-hidden="true"></span>
         </label>
@@ -28,6 +31,7 @@
     </header>
 
     <div class="workspace">
+      <div class="instrument-column">
       <section class="panel field" aria-labelledby="array-heading">
         <div class="section-heading">
           <h2 id="array-heading">Atom array</h2>
@@ -49,13 +53,51 @@
         <p data-ui="layout-status" class="subtle" aria-live="polite" hidden></p>
       </section>
 
-      <div class="right-rail">
-        <section class="panel controls" aria-labelledby="midi-heading">
-          <h2 id="midi-heading">MIDI source</h2>
+        <section class="panel controls music-panel" aria-labelledby="music-heading">
+          <h2 id="music-heading">Sound</h2>
+          <div class="music-sliders">
+            <div>
+              <div class="section-heading"><label for="rydberg-tempo">Tempo</label><output data-ui="tempo-value" for="rydberg-tempo">1×</output></div>
+              <input id="rydberg-tempo" data-ui="tempo" type="range" min="50" max="200" step="5" value="100" aria-describedby="tempo-help">
+            </div>
+            <div>
+              <div class="section-heading"><label for="rydberg-gate">Gate</label><output data-ui="gate-value" for="rydberg-gate">100%</output></div>
+              <input id="rydberg-gate" data-ui="gate" type="range" min="10" max="200" step="5" value="100" aria-describedby="music-help">
+            </div>
+            <div>
+              <div class="section-heading"><label for="rydberg-release">Release</label><output data-ui="release-value" for="rydberg-release">0 ms</output></div>
+              <input id="rydberg-release" data-ui="release" type="range" min="0" max="500" step="10" value="0" aria-describedby="music-help">
+            </div>
+            <div>
+              <div class="section-heading"><label for="rydberg-volume">Volume</label><output data-ui="volume-value" for="rydberg-volume">100%</output></div>
+              <input id="rydberg-volume" data-ui="volume" type="range" min="0" max="100" step="1" value="100">
+            </div>
+          </div>
+          <p id="tempo-help" class="subtle">0.5× is half speed; 2× is double. Change tempo while playing. Sounding notes keep their current length.</p>
+          <p id="music-help" class="subtle">Gate sets note length: below 100% is shorter; above 100% overlaps. Release adds a fading tail. Changes apply to upcoming notes.</p>
+        </section>
+
+        <section class="panel controls library-panel" aria-labelledby="midi-heading">
+          <div class="section-heading">
+            <h2 id="midi-heading">MIDI playground</h2>
+            <span class="subtle">5 original clips</span>
+          </div>
+          <div class="example-picker">
+            <label class="sr-only" for="midi-example">Example MIDI clip</label>
+            <select id="midi-example" data-ui="example" aria-describedby="example-description"></select>
+            <button data-ui="load-example" type="button">Load clip</button>
+            <button data-ui="surprise" class="quiet" type="button">Surprise me</button>
+            <a data-ui="example-download" class="download-link" href="examples/midi/neon-staircase.mid" download>↓ MIDI</a>
+          </div>
+          <p id="example-description" data-ui="example-description" class="subtle"></p>
+          <p data-ui="example-tip" class="clip-tip"></p>
+          <details class="midi-import">
+            <summary>Load your own MIDI</summary>
+            <label class="file-control"><span class="sr-only">Choose a MIDI file</span>
+              <input data-ui="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
+            </label>
+          </details>
           <p data-ui="source" class="subtle source" aria-live="polite"></p>
-          <label class="file-control">Load MIDI
-            <input data-ui="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
-          </label>
           <div class="file-fields">
             <label hidden>Track
               <select data-ui="track"></select>
@@ -65,6 +107,30 @@
             </label>
           </div>
           <p data-ui="error" class="error" role="alert" hidden></p>
+        </section>
+      </div>
+
+      <div class="right-rail">
+        <section class="panel controls" aria-labelledby="evolution-heading">
+          <h2 id="evolution-heading">Evolution</h2>
+          <label class="evolution-control" for="rydberg-evolution">Hamiltonian
+            <select id="rydberg-evolution" data-ui="evolution" aria-describedby="evolution-help">
+              <option value="resonant">Resonant blockade</option>
+              <option value="detuned">Detuned blockade</option>
+              <option value="staggered">Alternating detuning</option>
+              <option value="independent">Independent atoms</option>
+              <option value="long-range">Blockade + long-range tails</option>
+            </select>
+          </label>
+          <p id="evolution-help" data-ui="evolution-help" class="subtle" aria-live="polite"></p>
+          <div class="strength-controls" data-ui="tail-controls" hidden>
+            <div class="section-heading">
+              <label for="rydberg-tail-strength">Tail strength</label>
+              <output data-ui="tail-value" for="rydberg-tail-strength">1 × Ω/2</output>
+            </div>
+            <input id="rydberg-tail-strength" data-ui="tail-strength" type="range" min="0" max="300" step="5" value="100" aria-describedby="tail-help">
+            <p id="tail-help" class="subtle">Pair shift at the blockade radius. Falls as 1/r⁶ beyond it. Short-range exclusion stays on; zero restores Resonant blockade.</p>
+          </div>
         </section>
 
         <section class="panel controls transport-panel" aria-labelledby="phase-heading">
@@ -76,6 +142,27 @@
           <input id="rydberg-flip-point" data-ui="flip" type="range" min="0" max="1000" step="1" value="500">
           <div class="timeline" data-ui="timeline" aria-hidden="true"></div>
           <div class="timeline-labels subtle"><span>Start</span><span>Ending readout</span></div>
+          <p data-ui="flip-help" class="subtle"></p>
+          <label class="measurement-mode">Readout mode
+            <select data-ui="measurement-mode">
+              <option value="chain">Quantum chain</option>
+              <option value="fresh">Fresh shots</option>
+              <option value="weak">Weak measurement</option>
+            </select>
+          </label>
+          <div class="strength-controls" data-ui="strength-controls" hidden>
+            <p data-ui="chain-help" class="subtle" hidden>Full amplitudes and phases continue across loops. Boundary chords are sound samples; only the probes below measure the state. Set strength to 0% for coherent evolution.</p>
+            <div class="section-heading">
+              <label for="rydberg-strength">Measurement strength</label>
+              <output data-ui="strength-value" for="rydberg-strength">25%</output>
+            </div>
+            <input id="rydberg-strength" data-ui="strength" type="range" min="0" max="100" step="1" value="25" aria-describedby="strength-help">
+            <p id="strength-help" class="subtle">0% leaves the state intact. 100% fully measures each atom.</p>
+            <label class="check" title="Each loop starts from the previous ending's fully measured atom configuration. Turn off to start each pass with all atoms off.">
+              <input data-ui="carry" type="checkbox" checked>
+              Carry measured ending into next loop
+            </label>
+          </div>
           <div class="transport">
             <button data-ui="play" class="primary" type="button">Play phrase</button>
             <button data-ui="live" type="button">Play live</button>
@@ -91,16 +178,73 @@
           </div>
         </section>
       </div>
+
+        <section class="panel quantum-panel" aria-labelledby="quantum-heading">
+          <div class="section-heading">
+            <h2 id="quantum-heading">Live quantum state</h2>
+            <label class="check"><input data-ui="state-hold" type="checkbox">Hold view</label>
+          </div>
+          <p data-ui="state-status" class="subtle">Ready · press Play to watch the state</p>
+          <div class="state-legend"><span><i class="legend-before"></i>Before readout</span><span><i class="legend-after"></i>After readout</span></div>
+          <div data-ui="state-bars" class="state-bars" aria-label="Single-atom excitation probabilities"></div>
+          <div class="state-readout"><strong data-ui="state-kind"></strong><span data-ui="state-rest"></span></div>
+          <p data-ui="state-sample" class="state-sample"></p>
+          <p data-ui="state-explanation" class="subtle"></p>
+          <p data-ui="state-carry" class="carry-bridge"></p>
+          <details class="state-details">
+            <summary>Configurations, phase &amp; outcome history</summary>
+            <p class="subtle">Up to six leading configurations. Arrows show phase relative to the most likely one; the bars above show individual-note probabilities.</p>
+            <div data-ui="state-configurations" class="state-configurations"></div>
+            <ol data-ui="state-events" class="state-events" aria-label="Recent measurement outcomes"></ol>
+          </details>
+          <div data-ui="state-history" class="state-history" aria-label="Loop boundary history"></div>
+        </section>
+
     </div>
 
     <section class="panel guide" id="how-it-works" aria-labelledby="guide-heading">
-      <h2 id="guide-heading">How it works</h2>
-      <p><strong>Atom positions decide which chords are possible. Quantum evolution decides how likely each chord is.</strong></p>
+      <div class="guide-heading">
+        <h2 id="guide-heading">Play first. Explore the physics when you want.</h2>
+        <p class="subtle">A short guide, with the equations tucked below.</p>
+      </div>
+      <div class="quick-start">
+        <div><h3>01 · Pick a sound</h3><p>Load a playground clip or your own MIDI. Quantum chain keeps the full state evolving across loops.</p></div>
+        <div><h3>02 · Change the possibilities</h3><p>Drag atoms, switch the Hamiltonian, or add a weak measurement. Linked notes compete when blockade is on.</p></div>
+        <div><h3>03 · Bend the ending</h3><p>Try Quantum chain at 0% measurement and a 35% flip. Watch phases carry forward and change the next loop.</p></div>
+      </div>
       <div class="guide-steps">
-        <div class="guide-step">
-          <h3>Positions define the allowed chords</h3>
+        <details class="guide-step">
+          <summary>Hamiltonians <span>Five ways to evolve</span></summary>
+          <div class="guide-content">
+          <p><strong>Resonant blockade</strong> drives all atoms equally. <strong>Detuned blockade</strong> adds the same excitation offset to every atom. <strong>Alternating detuning</strong> alternates that offset by ascending pitch order. <strong>Independent atoms</strong> turns blockade off. <strong>Blockade + long-range tails</strong> adds a finite interaction between every pair beyond the blockade radius.</p>
+          <p>Let <math><msub><mi>X</mi><mi>i</mi></msub></math> flip atom <math><mi>i</mi></math>, <math><msub><mi>n</mi><mi>i</mi></msub></math> count its excitation, and <math><mi>P</mi></math> project onto blockade-allowed states. The Hamiltonians are:</p>
+          <div class="equations">
+            <math display="block" aria-label="Resonant blockade: H over h bar equals Omega over two times P sum X i P">
+              <mfrac><msub><mi>H</mi><mtext>res</mtext></msub><mi>ℏ</mi></mfrac><mo>=</mo><mfrac><mi>Ω</mi><mn>2</mn></mfrac><mi>P</mi><mo>(</mo><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>X</mi><mi>i</mi></msub><mo>)</mo><mi>P</mi>
+            </math>
+            <math display="block" aria-label="Detuned blockade: H equals H resonant minus h bar Delta sum n i">
+              <msub><mi>H</mi><mtext>det</mtext></msub><mo>=</mo><msub><mi>H</mi><mtext>res</mtext></msub><mo>−</mo><mi>ℏ</mi><mi>Δ</mi><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>n</mi><mi>i</mi></msub>
+            </math>
+            <math display="block" aria-label="Alternating detuning: H equals H resonant minus h bar Delta sum minus one to i times n i">
+              <msub><mi>H</mi><mtext>alt</mtext></msub><mo>=</mo><msub><mi>H</mi><mtext>res</mtext></msub><mo>−</mo><mi>ℏ</mi><mi>Δ</mi><munder><mo>∑</mo><mi>i</mi></munder><msup><mrow><mo>(</mo><mo>−</mo><mn>1</mn><mo>)</mo></mrow><mi>i</mi></msup><msub><mi>n</mi><mi>i</mi></msub>
+            </math>
+            <math display="block" aria-label="Independent atoms: H over h bar equals Omega over two times sum X i">
+              <mfrac><msub><mi>H</mi><mtext>free</mtext></msub><mi>ℏ</mi></mfrac><mo>=</mo><mfrac><mi>Ω</mi><mn>2</mn></mfrac><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>X</mi><mi>i</mi></msub>
+            </math>
+            <math display="block" aria-label="Long-range tails: H over h bar equals H resonant over h bar plus the projected sum of J times blockade radius over pair distance to the sixth power times n i n j">
+              <mfrac><msub><mi>H</mi><mtext>tail</mtext></msub><mi>ℏ</mi></mfrac><mo>=</mo><mfrac><msub><mi>H</mi><mtext>res</mtext></msub><mi>ℏ</mi></mfrac><mo>+</mo><mi>P</mi><mo>(</mo><munder><mo>∑</mo><mrow><mi>i</mi><mo>&lt;</mo><mi>j</mi></mrow></munder><mi>J</mi><msup><mrow><mo>(</mo><mfrac><msub><mi>R</mi><mi>b</mi></msub><msub><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mfrac><mo>)</mo></mrow><mn>6</mn></msup><msub><mi>n</mi><mi>i</mi></msub><msub><mi>n</mi><mi>j</mi></msub><mo>)</mo><mi>P</mi>
+            </math>
+          </div>
+          <p>The detuned choices use <math><mi>Δ</mi><mo>=</mo><mi>Ω</mi><mo>/</mo><mn>2</mn></math>. Alternating indices start at zero on the lowest pitch. A phase flip reverses only the drive term; detuning stays on, so a halfway flip generally does not undo the full evolution.</p>
+          <p>Long-range tail strength sets <math><mi>J</mi><mo>/</mo><mo>(</mo><mi>Ω</mi><mo>/</mo><mn>2</mn><mo>)</mo></math> between 0 and 3. The interaction also stays on after a phase flip. Every distant pair contributes, with no outer distance cutoff. Dashed cyan links show those tails; solid gold links retain ideal blockade. This is a projected blockade model, so short-range double excitations remain excluded.</p>
+          <p>Tails couple otherwise separate groups, so the full array must fit within 8,192 allowed configurations. Crowded arrays can still reach 24 atoms. Widely separated arrays may need fewer atoms; setting tail strength to zero restores component factorization.</p>
+          </div>
+        </details>
+        <details class="guide-step">
+          <summary>Atom positions <span>Which chords are possible?</span></summary>
+          <div class="guide-content">
           <p>Load a MIDI track or use the demo. Each phrase spans up to eight beats, with one atom per pitch and up to 24 atoms. C4 and C5 can move independently.</p>
-          <p>Write the array state as a bit string <math><mi>b</mi><mo>=</mo><mo>(</mo><msub><mi>b</mi><mn>1</mn></msub><mo>,</mo><mo>…</mo><mo>,</mo><msub><mi>b</mi><mi>N</mi></msub><mo>)</mo></math>. A bit of <math><msub><mi>b</mi><mi>i</mi></msub><mo>=</mo><mn>1</mn></math> selects that pitch. Two atoms are linked when their distance is below the blockade radius. A linked pair cannot both be selected.</p>
+          <p>Write the array state as a bit string <math><mi>b</mi><mo>=</mo><mo>(</mo><msub><mi>b</mi><mn>0</mn></msub><mo>,</mo><mo>…</mo><mo>,</mo><msub><mi>b</mi><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>)</mo></math>. A bit of <math><msub><mi>b</mi><mi>i</mi></msub><mo>=</mo><mn>1</mn></math> selects that pitch. With blockade on, two atoms are linked when their distance is below the blockade radius. A linked pair cannot both be selected.</p>
           <div class="equations">
             <math display="block" aria-label="If the distance between atoms i and j is below the blockade radius, the product of their bits is zero">
               <msub><mi>d</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>
@@ -111,10 +255,12 @@
             </math>
           </div>
           <p>If C4 and E4 are linked, their allowed states are <code>00</code>, <code>10</code>, and <code>01</code>. Drag them far enough apart and <code>11</code> becomes possible, so both notes can sound together. The default eight-atom layout has 21 allowed configurations out of <math><msup><mn>2</mn><mn>8</mn></msup><mo>=</mo><mn>256</mn></math>.</p>
-        </div>
-        <div class="guide-step">
-          <h3>The drive evolves amplitudes over the allowed chords</h3>
-          <p>Let <math><mi>A</mi></math> connect two allowed configurations whenever they differ by exactly one note. Let <math><mi>u</mi></math> be the fraction of the phrase elapsed, and let <math><mi>γ</mi></math> set the drive strength. Before a phase flip, the array evolves from the all-off state as follows.</p>
+          </div>
+        </details>
+        <details class="guide-step">
+          <summary>Quantum drive <span>From amplitudes to notes</span></summary>
+          <div class="guide-content">
+          <p>For <strong>Resonant blockade</strong>, let <math><mi>A</mi></math> connect two allowed configurations whenever they differ by exactly one note. Let <math><mi>u</mi></math> be the fraction of the phrase elapsed, and let <math><mi>γ</mi></math> set the drive strength. A pass starting with all atoms off evolves as follows before a phase flip. Quantum chain instead continues the previous pass’s full state; Weak measurement with carry starts from its measured ending.</p>
           <div class="equations">
             <math display="block" aria-label="The state at u is the exponential of negative i gamma u A acting on the all-off state">
               <mo>|</mo><mi>ψ</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>⟩</mo><mo>=</mo>
@@ -127,10 +273,12 @@
             </math>
           </div>
           <p>At each half-beat the game samples one whole bit string and plays the selected pitches that are active in the MIDI. The ending readout uses the full set of pitches on the board.</p>
-        </div>
-        <div class="guide-step">
-          <h3>A phase flip can undo the evolution</h3>
-          <p>A 180° flip changes the sign of the drive. If you flip at fraction <math><mi>f</mi></math>, the array evolves forward for <math><mi>f</mi></math> and backward for <math><mn>1</mn><mo>−</mo><mi>f</mi></math>. The two evolutions combine at the ending.</p>
+          </div>
+        </details>
+        <details class="guide-step">
+          <summary>Phase flips &amp; echoes <span>Why the ending changes</span></summary>
+          <div class="guide-content">
+          <p>For <strong>Resonant blockade</strong> and <strong>Independent atoms</strong>, a 180° flip reverses the full Hamiltonian. If you flip at fraction <math><mi>f</mi></math>, the array evolves forward for <math><mi>f</mi></math> and backward for <math><mn>1</mn><mo>−</mo><mi>f</mi></math>. The two evolutions combine at the ending. In the independent case, <math><mi>A</mi></math> connects the unrestricted configurations.</p>
           <div class="equations">
             <math display="block" aria-label="Ending evolution equals the backward evolution for one minus f times the forward evolution for f, leaving a signed duration of two f minus one">
               <mtable columnalign="right left" columnspacing="0.35em">
@@ -152,7 +300,7 @@
               </mtable>
             </math>
           </div>
-          <p>At <math><mi>f</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></math>, the exponent is zero. The two halves undo each other, so every atom returns to off and the ending is a rest.</p>
+          <p>At <math><mi>f</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></math>, the exponent is zero. Without intermediate measurements, the two halves return the array to its starting quantum state, including any superposition. If it started all off, the ending is a rest.</p>
           <p><strong>Dephase at flip</strong> erases the relative phases while preserving the probabilities <math><msub><mi>p</mi><mi>b</mi></msub></math> at the flip. When you flip halfway, each configuration <math><mi>b</mi></math> occurs with probability <math><msub><mi>p</mi><mi>b</mi></msub></math> and then returns to the all-off state with that same probability. This gives the total probability of a rest.</p>
           <div class="equations">
             <math display="block" aria-label="The dephased rest probability at a halfway flip is the sum over bit strings b of p b squared">
@@ -162,7 +310,7 @@
             </math>
           </div>
           <table class="guide-table">
-            <caption>Ending probabilities for the default demo layout</caption>
+            <caption>Reference demo · Resonant blockade · Fresh shots</caption>
             <thead>
               <tr><th scope="col">Phase flip</th><th scope="col">Chance of a rest</th></tr>
             </thead>
@@ -172,12 +320,26 @@
               <tr><th scope="row">50%, dephased</th><td><strong>6%</strong></td></tr>
             </tbody>
           </table>
-          <p>Use <strong>Reset demo</strong> and try a 50% flip with <strong>Dephase at flip</strong> off, then on. Both versions have the same odds for every chord at the moment of the flip. The ending changes because the second half can use the relative phases to reconstruct the starting state.</p>
-        </div>
-        <div class="guide-step">
-          <h3>Play and repeat</h3>
-          <p><strong>Play phrase</strong> uses the slider timing. In <strong>Play live</strong>, press <strong>Flip now</strong> while listening. Turn on <strong>Loop phrase</strong> at the top to repeat the phrase and its ending. Live mode lets you flip again on each pass.</p>
-        </div>
+          <p>Select <strong>Resonant blockade</strong>, use <strong>Reset demo</strong> in <strong>Fresh shots</strong> mode and try a 50% flip with <strong>Dephase at flip</strong> off, then on. Both versions have the same odds for every chord at the moment of the flip. The ending changes because the second half can use the relative phases to reconstruct the starting state.</p>
+          </div>
+        </details>
+        <details class="guide-step">
+          <summary>Measurement <span>How probes change a phrase</span></summary>
+          <div class="guide-content">
+          <p><strong>Quantum chain</strong> carries the full wavefunction, including amplitudes, relative phases, and correlations, from one pass into the next. The boundary chord is sampled for sound without measuring or resetting the state. At 0% measurement strength, the chain evolves coherently across loops. Higher strengths add probes at intermediate half-beats; their conditional changes carry forward too.</p>
+          <p><strong>Weak measurement</strong> uses the same intermediate probes but fully measures the ending. With <strong>Carry measured ending into next loop</strong> checked, that definite configuration starts the next pass. Uncheck it to prepare all atoms off each time. <strong>Fresh shots</strong> prepares all off independently for every readout. Every pass gets new sampling draws in all modes.</p>
+          <p>The <strong>Live quantum state</strong> inspector follows each played readout. Gold outlines show probabilities before a readout; cyan fills show them afterward. Weak-probe arrows favor on or off; full measurements show definite 0 or 1 outcomes. Quantum boundaries show unchanged probabilities and phases, with a separate sound sample. Expand the configurations for relative phase and probe records. Boundary cards and the carry arrow connect the loops. <strong>Hold view</strong> freezes the inspector while playback continues.</p>
+          <p>Try <strong>Resonant blockade</strong> in Quantum chain at 0% strength and a 35% or 100% flip to hear evolution accumulate. A 50% flip undoes the resonant drive exactly when there are no probes, so an all-off start keeps returning to rest. Raise measurement strength to disturb that echo. These are classically simulated quantum states; the sound samples themselves are a sonification convention.</p>
+          </div>
+        </details>
+        <details class="guide-step">
+          <summary>Playback <span>Live flips, phrases &amp; loops</span></summary>
+          <div class="guide-content">
+          <p><strong>Play phrase</strong> uses the slider timing. In <strong>Play live</strong>, press <strong>Flip now</strong> while listening; you can flip again on each pass. <strong>Loop phrase</strong> repeats the selected MIDI pattern. Quantum chain carries the full state; Weak measurement can carry its measured ending. The drive/flip timing restarts each pass, with the quantum state held unchanged during the fixed ending-readout interval. The pass counter marks each new pass. A new manual Play starts all atoms off.</p>
+          <p><strong>Gate</strong> scales each played note slice: 50% is half its original length; 200% is twice as long. The sequencer checks the MIDI at each half-beat, so these are slices of the source notes. <strong>Release</strong> adds a fade after that gate, up to 500 ms. Long gates and releases can overlap later notes and loops. <strong>Volume</strong> changes the overall level immediately, including sounding tails. These controls are saved between visits. They shape the sound without changing quantum evolution or the loop’s timing.</p>
+          <p><strong>Tempo</strong> scales the MIDI’s speed from 0.5× to 2×, including tempo changes in the file. Move it while playing: the current phrase position and quantum state continue, upcoming notes follow the new speed, and sounding notes finish their current gate/release. Pitch stays the same. The live state inspector and phase flips follow the new timing.</p>
+          </div>
+        </details>
       </div>
     </section>
   </main>

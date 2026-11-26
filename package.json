@@ -1,0 +1,15 @@
+{
+  "name": "rydberg-sequencer",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "test:watch": "node --test --watch tests/*.test.cjs",
+    "check": "node --check physics.js && node --check midi-examples.js && node --check quantum-view.js && node --check app.js && npm test",
+    "generate:midi": "node scripts/generate-midi.cjs",
+    "build:site": "node scripts/build-site.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

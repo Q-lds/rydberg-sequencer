@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { gridPoints, distance, blockade, buildPhysics, readout, restChance } = require('./physics.js');
+const { gridPoints, distance, blockade, buildPhysics, readout, restChance, weakReadouts } = require('../physics.js');
 
 const drive = 1.92;
 const chain = [2, 5, 2];
@@ -166,5 +166,90 @@ test('the 24-atom grid preserves probability mass and the blocked-pair constrain
     const probabilities = model.probabilities(0, time);
     assert.ok(probabilities.every(p => p >= 0 && p <= 1));
     close(probabilities.reduce((total, p) => total + p, 0), 1, 1e-8);
+  }
+});
+
+const chordDraw = (beat, site) => ((23 * beat + 47 * site + 19) % 101) / 101;
+const probeDraw = (beat, site) => ((31 * beat + 29 * site + 7) % 97) / 97;
+
+test('zero-strength trajectories match fresh shots, including a flip between beats', () => {
+  const times = [0, 0.08, 0.21, 0.41, 0.68, 1];
+  const components = buildPhysics([...chain, 0]);
+  for (const flipPoint of [null, 0.31, 0.5, 1]) {
+    const result = weakReadouts(components, times, {
+      flipPoint, strength: 0, chordDraw,
+      probeDraw() { assert.fail('Zero-strength probes leave the trajectory untouched'); },
+    });
+    close(result.rest, components.reduce((probability, { model }) => probability * restChance(model, flipPoint, false), 1));
+    for (const [beat, time] of times.entries()) {
+      const expected = components.reduce((mask, { sites, model }) => {
+        const shot = readout(model, time, flipPoint, false, chordDraw(beat, sites[0]), 0);
+        return sites.reduce((bits, site, index) => bits | (((shot >> index) & 1) << site), mask);
+      }, 0);
+      assert.equal(result.masks[beat], expected);
+    }
+  }
+});
+
+test('a single midpoint probe gives the closed-form conditional echo for either outcome', () => {
+  const components = buildPhysics([0]);
+  const p0 = Math.cos(drive / 2) ** 2;
+  const p1 = 1 - p0;
+  for (const strength of [0.35, 0.73, 1]) {
+    const high = (1 + strength) / 2;
+    const low = (1 - strength) / 2;
+    let average = 0;
+    for (const [ground, excited, draw] of [[high, low, 0], [low, high, 0.999]]) {
+      const weight = p0 * ground + p1 * excited;
+      const expected = (p0 * Math.sqrt(ground) + p1 * Math.sqrt(excited)) ** 2 / weight;
+      const result = weakReadouts(components, [0, 0.5, 1], {
+        flipPoint: 0.5, strength, chordDraw, probeDraw: () => draw,
+      });
+      close(result.rest, expected);
+      average += weight * result.rest;
+    }
+    close(average, p0 ** 2 + p1 ** 2 + 2 * p0 * p1 * Math.sqrt(1 - strength ** 2));
+  }
+});
+
+test('successive probes carry the history of a complex state through a live phase flip', () => {
+  const components = buildPhysics(chain);
+  const times = [0, 0.16, 0.37, 0.53, 0.81, 1];
+  const flipPoint = 0.46;
+  const strength = 0.52;
+  const options = { flipPoint, strength, chordDraw, probeDraw };
+  const trajectory = weakReadouts(components, times, options);
+  const continuousDrive = weakReadouts(components, times, { ...options, flipPoint: null });
+  assert.deepEqual(trajectory.masks.slice(0, 3), continuousDrive.masks.slice(0, 3));
+
+  let state = basis(0);
+  for (let beat = 1; beat < times.length; beat++) {
+    const from = times[beat - 1];
+    const to = times[beat];
+    const forward = Math.max(0, Math.min(to, flipPoint) - from);
+    const reverse = Math.max(0, to - Math.max(from, flipPoint));
+    state = evolve(evolve(state, forward), -reverse);
+    if (beat === times.length - 1) break;
+    for (let site = 0; site < 3; site++) {
+      const groundFactors = chainStates.map(mask => (1 + ((mask >> site) & 1 ? -strength : strength)) / 2);
+      const ground = groundFactors.reduce((total, factor, i) => total + factor * squaredAmplitude(state, i), 0);
+      const positive = probeDraw(beat, site) < ground;
+      state = state.map((value, i) => value * Math.sqrt(positive ? groundFactors[i % chainStates.length] : 1 - groundFactors[i % chainStates.length]));
+      const norm = Math.hypot(...state);
+      state = state.map(value => value / norm);
+    }
+  }
+  close(trajectory.rest, squaredAmplitude(state, 0), 2e-9);
+});
+
+test('weak trajectories on the 24-atom board always sample blockade-allowed chords', () => {
+  const { bonds, blocked } = blockade(gridPoints(24));
+  const components = buildPhysics(blocked);
+  const times = Array.from({ length: 17 }, (_, i) => i / 16);
+  for (const strength of [0.4, 1]) {
+    const result = weakReadouts(components, times, { flipPoint: 0.5, strength, chordDraw, probeDraw });
+    assert.equal(result.masks[0], 0);
+    assert.ok(result.rest >= 0 && result.rest <= 1);
+    assert.ok(result.masks.every(mask => bonds.every(([a, b]) => !(mask & (1 << a)) || !(mask & (1 << b)))));
   }
 });

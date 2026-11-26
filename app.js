@@ -1,9 +1,11 @@
 (() => {
-  const { gridPoints, distance, blockade, buildPhysics, readout, restChance } = globalThis.RydbergPhysics;
+  const { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance, boardMask, freshReadout, weakReadouts } = globalThis.RydbergPhysics;
+  const { clips, encodeMidi } = globalThis.RydbergExamples;
   const root = document.getElementById('rydberg-music-game');
   const ui = Object.fromEntries([...root.querySelectorAll('[data-ui]')].map(element => [element.dataset.ui, element]));
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const noteName = pitch => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
+  const quantumView = globalThis.RydbergQuantumView.createQuantumView(ui, noteName);
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const phraseBeats = 8;
   const maxFileSize = 16 * 1024 * 1024;
@@ -22,10 +24,15 @@
   let beats = [];
   let marker;
   let physics;
+  let weakPreview;
   let drag;
   let audio;
   let run;
   let fileRequest = 0;
+  let passSequence = 0;
+  let previewSeed = 0;
+  let previewInitialMask = 0;
+  let previewInitialStates = null;
 
   function parseMidi(buffer) {
     const view = new DataView(buffer);
@@ -229,23 +236,129 @@
     }
   }
 
-  function arrayReadout(time, flipPoint, dephased, shot) {
+  function arrayReadout(time, flipPoint, dephased, shot, sampleSeed = previewSeed) {
     return physics.components.reduce((array, { sites, model }) => {
       const salt = sites[0] * 97;
       const mask = readout(model, time, flipPoint, dephased,
-        randomFor(shot + salt, phrase.number), randomFor(phrase.slots.length + salt, phrase.number));
-      return sites.reduce((current, site, local) => current | ((mask & (1 << local)) ? 1 << site : 0), array);
+        randomFor(shot + salt, phrase.number, sampleSeed), randomFor(shot + salt, -phrase.number, sampleSeed));
+      return array | boardMask(sites, mask);
     }, 0);
   }
 
-  function randomFor(index, number) {
-    let seed = Math.imul(index + 57, 0x9e3779b1) ^ Math.imul(number, 0x85ebca6b);
+  function randomFor(index, number, sampleSeed = 0) {
+    let seed = Math.imul(index + 57, 0x9e3779b1) ^ Math.imul(number, 0x85ebca6b) ^ sampleSeed;
     seed = Math.imul(seed ^ (seed >>> 16), 0x7feb352d);
     seed = Math.imul(seed ^ (seed >>> 15), 0x846ca68b);
     return ((seed ^ (seed >>> 16)) >>> 0) / 4294967296;
   }
 
+  function freshSeed() {
+    return (Math.floor(Math.random() * 4294967296) ^ Math.imul(++passSequence, 0x9e3779b9)) >>> 0;
+  }
+
+  function preparePass(take, initialMask, initialStates = null) {
+    take.sampleSeed = freshSeed();
+    take.initialMask = initialMask;
+    take.initialStates = initialStates;
+    take.stateSnapshots = [];
+    previewSeed = take.sampleSeed;
+    previewInitialMask = initialMask;
+    previewInitialStates = initialStates;
+    ui['pass-status'].hidden = false;
+    ui['pass-status'].textContent = `Pass ${take.pass} · ${take.chain ? (take.pass > 1 ? 'quantum state carried' : 'quantum chain')
+      : take.carry && take.pass > 1 ? 'carried ending' : 'fresh outcomes'}`;
+    quantumView.beginPass({ number: take.pass, initialMask, carry: take.carry, chain: take.chain, total: phrase.slots.length });
+  }
+
   const selectedFlip = () => Number(ui.flip.value) / 1000;
+  const selectedStrength = () => ui['measurement-mode'].value === 'fresh' ? null : Number(ui.strength.value) / 100;
+  const selectedTailStrength = () => Number(ui['tail-strength'].value) / 100;
+  const selectedGate = () => Number(ui.gate.value) / 100;
+  const selectedRelease = () => Number(ui.release.value) / 1000;
+  const selectedVolume = () => Number(ui.volume.value) / 100;
+  const selectedTempo = () => Number(ui.tempo.value) / 100;
+
+  function reflectMusicalControls() {
+    ui['tempo-value'].textContent = `${selectedTempo()}×`;
+    ui.tempo.setAttribute('aria-valuetext', `${selectedTempo()} times the original MIDI tempo`);
+    ui['gate-value'].textContent = `${ui.gate.value}%`;
+    ui['release-value'].textContent = `${ui.release.value} ms`;
+    ui['volume-value'].textContent = Number(ui.volume.value) === 0 ? 'Muted' : `${ui.volume.value}%`;
+    ui.gate.setAttribute('aria-valuetext', `${ui.gate.value} percent note length`);
+    ui.release.setAttribute('aria-valuetext', `${ui.release.value} milliseconds`);
+    ui.volume.setAttribute('aria-valuetext', ui['volume-value'].textContent);
+  }
+
+  function reflectExample() {
+    const example = clips.find(clip => clip.id === ui.example.value);
+    if (!example) return;
+    const tempo = example.tempos.length > 1 ? `${Math.min(...example.tempos.map(change => change.bpm))}–${Math.max(...example.tempos.map(change => change.bpm))} BPM` : `${example.bpm} BPM`;
+    ui['example-description'].textContent = `${example.character} · ${tempo} · ${example.beats} beats`;
+    ui['example-tip'].textContent = example.tip;
+    ui['example-download'].href = `examples/midi/${example.fileName}`;
+    ui['example-download'].download = example.fileName;
+    ui['example-download'].setAttribute('aria-label', `Download ${example.title} MIDI`);
+  }
+
+  function loadExample() {
+    const example = clips.find(clip => clip.id === ui.example.value);
+    if (!example) return;
+    fileRequest++;
+    ui.file.value = '';
+    showError('');
+    // Use the same MIDI parser as uploaded files, without needing a network
+    // request when this app is opened directly from the filesystem.
+    setSong({ ...parseMidi(encodeMidi(example).buffer), fileName: example.title });
+  }
+
+  function reflectEvolution() {
+    const evolution = evolutions[ui.evolution.value];
+    ui['evolution-help'].textContent = evolution.description;
+    ui['tail-controls'].hidden = !evolution.interactions;
+    ui['tail-value'].textContent = `${Number(selectedTailStrength().toFixed(2))} × Ω/2`;
+    ui['tail-strength'].setAttribute('aria-valuetext', `${selectedTailStrength()} times Omega over two`);
+    ui['flip-help'].textContent = evolution.interactions && selectedTailStrength() > 0
+      ? 'The phase flip reverses the drive; long-range interactions stay on. A halfway flip need not return to silence.'
+      : evolution.detuned
+      ? 'The phase flip reverses the drive; detuning stays on. A halfway flip need not return to silence.'
+      : 'A halfway phase flip undoes the drive when no measurement disturbs the state.';
+  }
+
+  function trajectoryFor(flipPoint, strength, sampleSeed = previewSeed, initialMask = previewInitialMask,
+      initialStates = previewInitialStates, measureEnding = ui['measurement-mode'].value !== 'chain') {
+    if (weakPreview?.phrase === phrase && weakPreview.physics === physics &&
+        weakPreview.flipPoint === flipPoint && weakPreview.strength === strength &&
+        weakPreview.sampleSeed === sampleSeed && weakPreview.initialMask === initialMask &&
+        weakPreview.initialStates === initialStates && weakPreview.measureEnding === measureEnding) return weakPreview.result;
+    const result = weakReadouts(physics.components, phrase.slots.map(slot => slot.time / phrase.seconds), {
+      flipPoint,
+      strength,
+      initialMask,
+      initialStates,
+      measureEnding,
+      captureState: true,
+      chordDraw: (shot, site) => randomFor(shot + site * 97, phrase.number, sampleSeed),
+      // Playback draws share their seed with Fresh shots. The probes use a separate sequence.
+      probeDraw: (shot, site) => randomFor(shot * maxAtoms + site, -phrase.number, sampleSeed),
+    });
+    weakPreview = { phrase, physics, flipPoint, strength, sampleSeed, initialMask, initialStates, measureEnding, result };
+    return result;
+  }
+
+  function trajectoryForTake(take) {
+    return trajectoryFor(take.flipPoint, take.strength, take.sampleSeed, take.initialMask, take.initialStates, !take.chain);
+  }
+
+  function reflectMeasurementControls() {
+    const weak = selectedStrength() !== null;
+    const chain = ui['measurement-mode'].value === 'chain';
+    ui['strength-controls'].hidden = !weak;
+    ui.carry.parentElement.hidden = chain;
+    ui['chain-help'].hidden = !chain;
+    ui.dephase.parentElement.hidden = weak;
+    ui['strength-value'].textContent = `${ui.strength.value}%`;
+    ui.strength.setAttribute('aria-valuetext', `${ui.strength.value} percent`);
+  }
 
   function markPhase(point) {
     if (!marker) return;
@@ -259,7 +372,9 @@
     ui.flip.setAttribute('aria-valuetext', `${Number((point * 100).toFixed(1))} percent into the phrase`);
   }
 
-  function drawEnding(flipPoint = selectedFlip(), dephased = ui.dephase.checked) {
+  function drawEnding(flipPoint = selectedFlip(), dephased = ui.dephase.checked, strength = selectedStrength(),
+      sampleSeed = previewSeed, initialMask = previewInitialMask, initialStates = previewInitialStates,
+      measureEnding = ui['measurement-mode'].value !== 'chain') {
     markPhase(flipPoint);
     if (!phrase.pitches.length || !physics.components) {
       ui.ending.textContent = phrase.pitches.length ? 'Ending unavailable for this layout' : 'No active notes in this phrase';
@@ -267,37 +382,69 @@
       return;
     }
     const last = phrase.slots.length - 1;
-    const mask = arrayReadout(1, flipPoint, dephased, last);
+    const trajectory = strength === null ? null : trajectoryFor(flipPoint, strength, sampleSeed, initialMask, initialStates, measureEnding);
+    const mask = trajectory ? trajectory.masks[last] : arrayReadout(1, flipPoint, dephased, last, sampleSeed);
     const pitches = phrase.pitches.filter((_, index) => mask & (1 << index)).map(noteName);
-    ui.ending.textContent = pitches.length ? `Ending · ${pitches.join(' + ')}` : 'Ending · Rest';
-    const rest = physics.components.reduce((joint, { model }) => joint * restChance(model, flipPoint, dephased), 1);
-    ui.rest.textContent = `${Math.round(clamp(rest, 0, 1) * 100)}% chance of a rest`;
+    const label = measureEnding ? 'Ending' : 'Boundary sample';
+    ui.ending.textContent = pitches.length ? `${label} · ${pitches.join(' + ')}` : `${label} · Rest`;
+    const rest = trajectory ? trajectory.rest
+      : physics.components.reduce((joint, { model }) => joint * restChance(model, flipPoint, dephased), 1);
+    // Tail effects can be subtle: retain two decimal places so a near-perfect
+    // echo is distinguishable from the exact zero-strength return.
+    const digits = evolutions[ui.evolution.value].interactions ? 2 : 0;
+    const percentage = Number((clamp(rest, 0, 1) * 100).toFixed(digits));
+    ui.rest.textContent = `${percentage}% chance of a rest${trajectory ? ' on this trajectory' : ''}`;
+  }
+
+  function drawTakeEnding(take, flipPoint = take.flipPoint) {
+    drawEnding(flipPoint, take.dephased, take.strength, take.sampleSeed, take.initialMask, take.initialStates, !take.chain);
   }
 
   function drawBoard() {
     const points = phrase.pitches.map(pitch => setup.positions.get(pitch));
     const graph = blockade(points);
-    const graphKey = graph.blocked.join(',');
+    const evolution = ui.evolution.value;
+    const activeBonds = evolutions[evolution].blockade ? graph.bonds : [];
+    const longRange = !!evolutions[evolution].interactions;
+    const tails = longRange ? interactionPairs(points, selectedTailStrength()) : [];
+    // Tail energies depend on the actual distances, even while blockade edges
+    // remain unchanged. Include coordinates and strength in cache invalidation.
+    const geometry = longRange ? `:${selectedTailStrength()}:${points.map(point => `${point.x},${point.y}`).join(';')}` : '';
+    const graphKey = `${evolution}:${graph.blocked.join(',')}${geometry}`;
     atoms.forEach((atom, index) => {
       const { x, y } = points[index];
       atom.style.left = `${x}%`;
       atom.style.top = `${y}%`;
     });
-    ui.links.innerHTML = graph.bonds.map(([a, b]) => {
+    const tailLines = tails.map(({ a, b, coupling }) => {
+      const left = points[a];
+      const right = points[b];
+      const opacity = Math.min(0.7, 0.08 + 0.5 * Math.sqrt(coupling / 3));
+      return `<line class="tail-link" style="opacity:${opacity}" x1="${left.x}" y1="${left.y}" x2="${right.x}" y2="${right.y}" vector-effect="non-scaling-stroke"><title>${noteName(phrase.pitches[a])}–${noteName(phrase.pitches[b])}: ${coupling.toPrecision(3)} × Ω/2</title></line>`;
+    });
+    ui.links.innerHTML = tailLines.join('') + activeBonds.map(([a, b]) => {
       const left = points[a];
       const right = points[b];
       return `<line x1="${left.x}" y1="${left.y}" x2="${right.x}" y2="${right.y}" vector-effect="non-scaling-stroke"></line>`;
     }).join('');
     if (physics?.key === graphKey) return;
-    physics = { key: graphKey, components: buildPhysics(graph.blocked) };
-    const pairs = graph.bonds.map(([a, b]) => `${noteName(phrase.pitches[a])} with ${noteName(phrase.pitches[b])}`);
+    previewInitialMask = 0;
+    previewInitialStates = null;
+    ui['pass-status'].hidden = true;
+    physics = { key: graphKey, components: buildPhysics(graph.blocked, evolution, { positions: points, tailStrength: selectedTailStrength() }) };
+    quantumView.reset(phrase.pitches, ui['measurement-mode'].value === 'chain');
+    const pairs = activeBonds.map(([a, b]) => `${noteName(phrase.pitches[a])} with ${noteName(phrase.pitches[b])}`);
     const total = pairs.length;
-    ui.bonds.textContent = total ? `${total} blocked ${total === 1 ? 'pair' : 'pairs'} · linked notes cannot sound together` : 'No blocked pairs';
+    ui.bonds.textContent = !evolutions[evolution].blockade ? 'Blockade off · atoms evolve independently'
+      : longRange ? `${total} blocked pairs · ${tails.length} long-range pairs · dashed links show interaction tails`
+      : total ? `${total} blocked ${total === 1 ? 'pair' : 'pairs'} · linked notes cannot sound together` : 'No blocked pairs';
     ui.bonds.setAttribute('aria-label', total ? `${ui.bonds.textContent}. ${pairs.join(', ')}.` : ui.bonds.textContent);
     const limited = !physics.components;
     ui.play.disabled = ui.live.disabled = limited || !phrase.pitches.length;
     ui['layout-status'].hidden = !limited;
-    ui['layout-status'].textContent = limited ? 'Too many configurations in one linked group. Split the group or move more atoms into blockade range to play this layout.' : '';
+    ui['layout-status'].textContent = !limited ? '' : longRange
+      ? 'Long-range interactions couple the whole array. This layout exceeds 8,192 allowed configurations. Remove atoms, move more into blockade range, or set tail strength to zero.'
+      : 'Too many configurations in one linked group. Split the group or move more atoms into blockade range to play this layout.';
     drawEnding();
   }
 
@@ -398,7 +545,8 @@
     marker.className = 'phase-marker';
     ui.timeline.append(marker);
     const limitedPitches = phrase.overflow ? ` · ${phrase.overflow} beyond the ${maxAtoms}-atom limit` : '';
-    ui.source.textContent = song === demo ? 'Demo phrase · 8 beats' : `${song.fileName}${limitedPitches}`;
+    ui.source.textContent = song === demo ? 'Source · Demo phrase · 8 beats'
+      : `Source · ${song.fileName} · phrase ${number}/${count}${limitedPitches}`;
     drawBoard();
   }
 
@@ -420,7 +568,16 @@
       const saved = JSON.parse(localStorage.getItem('rydberg-sequencer-v1'));
       if (Number.isFinite(saved?.flip)) ui.flip.value = clamp(saved.flip, 0, 1000);
       ui.dephase.checked = saved?.dephase === true;
-      ui.loop.checked = saved?.loop === true;
+      ui.carry.checked = saved?.carry !== false;
+      ui['measurement-mode'].value = ['fresh', 'weak', 'chain'].includes(saved?.measurementMode) ? saved.measurementMode : 'chain';
+      ui.loop.checked = saved?.loop === true || (saved?.loop === undefined && ui['measurement-mode'].value === 'chain');
+      ui.evolution.value = Object.hasOwn(evolutions, saved?.evolution) ? saved.evolution : 'resonant';
+      if (Number.isFinite(saved?.strength)) ui.strength.value = clamp(saved.strength, 0, 100);
+      if (Number.isFinite(saved?.tailStrength)) ui['tail-strength'].value = clamp(saved.tailStrength, 0, 300);
+      if (Number.isFinite(saved?.gate)) ui.gate.value = clamp(saved.gate, 10, 200);
+      if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 500);
+      if (Number.isFinite(saved?.volume)) ui.volume.value = clamp(saved.volume, 0, 100);
+      if (Number.isFinite(saved?.tempo)) ui.tempo.value = clamp(saved.tempo, 50, 200);
       if (Array.isArray(saved?.added)) demoSetup.added = new Set(saved.added.filter(isPitch).slice(0, maxAtoms));
       if (Array.isArray(saved?.removed)) demoSetup.removed = new Set(saved.removed.filter(isPitch));
       for (const [key, point] of Object.entries(saved?.positions || {})) {
@@ -431,6 +588,9 @@
     } catch {
       // The sequencer is also usable in browsers with storage disabled.
     }
+    reflectEvolution();
+    reflectMeasurementControls();
+    reflectMusicalControls();
     setSong(demo);
   }
 
@@ -438,6 +598,12 @@
     try {
       localStorage.setItem('rydberg-sequencer-v1', JSON.stringify({
         flip: Number(ui.flip.value), dephase: ui.dephase.checked, loop: ui.loop.checked,
+        carry: ui.carry.checked,
+        measurementMode: ui['measurement-mode'].value, strength: Number(ui.strength.value),
+        evolution: ui.evolution.value,
+        tailStrength: Number(ui['tail-strength'].value),
+        gate: Number(ui.gate.value), release: Number(ui.release.value), volume: Number(ui.volume.value),
+        tempo: Number(ui.tempo.value),
         positions: Object.fromEntries(demoSetup.positions), added: [...demoSetup.added], removed: [...demoSetup.removed],
       }));
     } catch {
@@ -450,20 +616,27 @@
     ui.error.hidden = !message;
   }
 
-  function synth(output, start, end, { pitch, velocity }, count) {
+  function synth(output, start, noteOff, end, { pitch, velocity }, count) {
     const oscillator = audio.createOscillator();
     const envelope = audio.createGain();
     oscillator.type = 'triangle';
     oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
-    const duration = end - start;
+    const duration = noteOff - start;
     const peak = .16 * (velocity / 127) / Math.sqrt(count);
     envelope.gain.setValueAtTime(0, start);
     envelope.gain.linearRampToValueAtTime(peak, start + Math.min(.009, duration * .24));
     envelope.gain.setValueAtTime(peak * .62, start + duration * .55);
+    if (end > noteOff) envelope.gain.setValueAtTime(peak * .62, noteOff);
     envelope.gain.linearRampToValueAtTime(0, end);
     oscillator.connect(envelope).connect(output);
     oscillator.start(start);
     oscillator.stop(end);
+    oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+    return () => {
+      oscillator.stop(audio.currentTime);
+      oscillator.disconnect();
+      envelope.disconnect();
+    };
   }
 
   function clearSound() {
@@ -481,56 +654,140 @@
     ui.play.textContent = 'Play phrase';
     ui.live.textContent = 'Play live';
     ui['flip-now'].disabled = true;
-    ui.flip.disabled = ui.dephase.disabled = false;
+    ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = false;
     clearSound();
+    quantumView.stop();
     if (phrase && physics) {
-      if (complete) drawEnding(ended.flipPoint, ended.dephased);
-      else drawEnding();
+      drawTakeEnding(ended, complete ? ended.flipPoint : selectedFlip());
     }
   }
 
-  function schedule(take) {
+  // Source time follows the MIDI tempo map; the anchor makes speed changes
+  // continuous without restarting the pass or changing its quantum trajectory.
+  const sourceAt = (take, time) => take.anchorSource + (time - take.anchorAudio) * take.rate;
+  const audioAt = (take, time) => take.anchorAudio + (time - take.anchorSource) / take.rate;
+
+  function discardFutureSlots(take, now) {
+    const future = take.scheduled.findIndex(slot => slot.pass === take.pass && slot.time > now);
+    if (future === -1) return;
+    const queued = take.scheduled.splice(future);
+    take.next = queued[0].index;
+    for (const slot of queued) {
+      for (const voice of slot.voices) voice.cancel();
+      slot.bus.disconnect();
+    }
+  }
+
+  function timedVoice(take, voice, now, gate, release) {
+    const start = Math.max(now + .003, audioAt(take, voice.time));
+    const noteOff = audioAt(take, voice.time + voice.duration * gate);
+    if (noteOff - start <= .004) return null;
+    return { ...voice, start, noteOff, end: noteOff + release, gate, release };
+  }
+
+  function changeTempo() {
+    const take = run;
+    if (!take || !Number.isFinite(take.anchorAudio) || take.rate === selectedTempo()) return;
     const now = audio.currentTime;
-    const endOfPass = take.start + take.duration;
+    const position = sourceAt(take, now);
+    // Keep the initial audio lead-in fixed, even if the slider is moved before
+    // the first readout. After that, anchor the new rate at the current position.
+    if (position >= 0) {
+      take.anchorSource = position;
+      take.anchorAudio = now;
+    }
+    take.rate = selectedTempo();
+    discardFutureSlots(take, now);
+    for (const slot of take.scheduled) {
+      if (slot.pass !== take.pass) continue;
+      slot.voices = slot.voices.flatMap(voice => {
+        if (voice.start <= now) return [voice];
+        voice.cancel();
+        const updated = timedVoice(take, voice, now, voice.gate, voice.release);
+        if (!updated) return [];
+        updated.cancel = synth(slot.bus, updated.start, updated.noteOff, updated.end, updated, slot.voices.length);
+        return [updated];
+      });
+      slot.end = slot.voices.reduce((end, voice) => Math.max(end, voice.end), slot.time);
+    }
+    schedule(take);
+  }
+
+  function showQuantumState(take, now) {
+    const index = phrase.slots.findLastIndex(slot => slot.time <= sourceAt(take, now));
+    if (index < 0) return;
+    let frame;
+    if (take.strength !== null) frame = trajectoryForTake(take).frames[index];
+    else {
+      if (!take.stateSnapshots[index]) take.stateSnapshots[index] = freshReadout(physics.components, phrase.slots[index].time / phrase.seconds, {
+        flipPoint: take.flipPoint, dephased: take.dephased,
+        chordDraw: site => randomFor(index + site * 97, phrase.number, take.sampleSeed),
+        collapseDraw: site => randomFor(index + site * 97, -phrase.number, take.sampleSeed),
+      });
+      frame = take.stateSnapshots[index];
+    }
+    quantumView.observe(index, frame);
+  }
+
+  function schedule(take) {
+    let now = audio.currentTime;
+    showQuantumState(take, now);
+    now = audio.currentTime;
+    const endOfPass = audioAt(take, take.duration);
     if (now >= endOfPass) {
       if (!ui.loop.checked) {
-        stop(true);
+        const soundEnd = take.scheduled.reduce((end, slot) => Math.max(end, slot.end), endOfPass);
+        if (now >= soundEnd) stop(true);
         return;
       }
+      const previous = take.chain || take.carry ? trajectoryForTake(take) : null;
+      const measuredEnding = take.carry ? previous.masks.at(-1) : 0;
+      const quantumEnding = take.chain ? previous.finalStates : null;
       // Keep the repeat on the audio clock even when a timer runs late.
-      take.start = endOfPass + Math.floor((now - endOfPass) / take.duration) * take.duration;
+      const cycles = Math.max(1, Math.floor(sourceAt(take, now) / take.duration));
+      take.anchorSource -= cycles * take.duration;
       take.next = 0;
-      for (const slot of take.scheduled) slot.bus.disconnect();
-      take.scheduled.length = 0;
+      take.pass++;
+      preparePass(take, measuredEnding, quantumEnding);
       if (take.live) {
         take.flipPoint = null;
-        ui['flip-now'].disabled = now >= take.start + phrase.seconds;
-        drawEnding(take.flipPoint, take.dephased);
+        ui['flip-now'].disabled = sourceAt(take, now) >= phrase.seconds;
       }
+      drawTakeEnding(take);
+      now = audio.currentTime;
     }
+    // Keep sounding release tails connected across loop boundaries. Remove
+    // completed buses so even indefinitely looping playback stays bounded.
+    take.scheduled = take.scheduled.filter(slot => {
+      if (slot.end > now) return true;
+      slot.bus.disconnect();
+      return false;
+    });
     const slots = phrase.slots;
-    while (take.next < slots.length && take.start + slots[take.next].time <= now + .065) {
+    while (take.next < slots.length && audioAt(take, slots[take.next].time) <= now + .065) {
       const index = take.next++;
       const slot = slots[index];
-      const time = take.start + slot.time;
-      const mask = arrayReadout(slot.time / phrase.seconds, take.flipPoint, take.dephased, index);
-      const voices = slot.voices.filter(voice => mask & (1 << phrase.pitchIndexes.get(voice.pitch)));
+      const time = audioAt(take, slot.time);
+      const mask = take.strength === null
+        ? arrayReadout(slot.time / phrase.seconds, take.flipPoint, take.dephased, index, take.sampleSeed)
+        : trajectoryForTake(take).masks[index];
+      const voices = slot.voices.filter(voice => mask & (1 << phrase.pitchIndexes.get(voice.pitch)))
+        .map(voice => timedVoice(take, voice, now, selectedGate(), selectedRelease())).filter(Boolean);
       const bus = audio.createGain();
       bus.connect(take.output);
-      take.scheduled.push({ index, time, voices, bus });
+      take.scheduled.push({ index, pass: take.pass, time, end: voices.reduce((end, voice) => Math.max(end, voice.end), time), voices, bus });
       for (const voice of voices) {
-        const start = Math.max(now + .003, take.start + voice.time);
-        const end = take.start + voice.time + voice.duration;
-        if (end - start > .004) synth(bus, start, end, voice, voices.length);
+        voice.cancel = synth(bus, voice.start, voice.noteOff, voice.end, voice, voices.length);
       }
     }
+    showQuantumState(take, audio.currentTime);
   }
 
   function animate(take) {
     if (run !== take) return;
-    const elapsed = audio.currentTime - take.start;
-    const slot = take.scheduled.findLast(item => item.time <= audio.currentTime);
-    atoms.forEach((atom, index) => atom.classList.toggle('sounding', !!slot?.voices.some(voice => voice.pitch === phrase.pitches[index] && voice.time <= elapsed && elapsed < voice.time + voice.duration)));
+    const elapsed = sourceAt(take, audio.currentTime);
+    atoms.forEach((atom, index) => atom.classList.toggle('sounding', take.scheduled.some(slot => slot.voices.some(voice =>
+      voice.pitch === phrase.pitches[index] && voice.start <= audio.currentTime && audio.currentTime < voice.end))));
     beats.forEach(({ item, time }) => item.classList.toggle('elapsed', time <= elapsed));
     if (take.live && elapsed >= phrase.seconds) ui['flip-now'].disabled = true;
     take.frame = requestAnimationFrame(() => animate(take));
@@ -544,7 +801,15 @@
       live,
       flipPoint: live ? null : selectedFlip(),
       dephased: ui.dephase.checked,
+      strength: selectedStrength(),
+      chain: ui['measurement-mode'].value === 'chain',
+      carry: ui['measurement-mode'].value === 'weak' && ui.carry.checked,
+      initialMask: 0,
+      initialStates: null,
+      pass: 1,
       duration: phrase.seconds + phrase.endingDuration,
+      rate: selectedTempo(),
+      anchorSource: 0,
       next: 0,
       scheduled: [],
     };
@@ -555,13 +820,16 @@
       audio ||= new Context();
       await audio.resume();
       if (run !== take) return;
+      take.rate = selectedTempo();
       take.output = audio.createGain();
+      take.output.gain.setValueAtTime(selectedVolume(), audio.currentTime);
       take.output.connect(audio.destination);
-      take.start = audio.currentTime + .12;
       ui[live ? 'live' : 'play'].textContent = 'Stop';
-      ui.flip.disabled = ui.dephase.disabled = true;
+      ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = true;
       ui['flip-now'].disabled = !live;
-      drawEnding(take.flipPoint, take.dephased);
+      preparePass(take, 0);
+      drawTakeEnding(take);
+      take.anchorAudio = audio.currentTime + .12;
       schedule(take);
       take.timer = setInterval(() => schedule(take), 22);
       animate(take);
@@ -574,20 +842,16 @@
 
   function flipNow() {
     const take = run;
-    if (!take?.live || take.flipPoint !== null || !Number.isFinite(take.start)) return;
+    if (!take?.live || take.flipPoint !== null || !Number.isFinite(take.anchorAudio)) return;
     const now = audio.currentTime;
-    if (now >= take.start + phrase.seconds) return;
-    take.flipPoint = clamp((now - take.start) / phrase.seconds, 0, 1);
+    if (sourceAt(take, now) >= phrase.seconds) return;
+    take.flipPoint = clamp(sourceAt(take, now) / phrase.seconds, 0, 1);
+    take.stateSnapshots = [];
     ui.flip.value = Math.round(take.flipPoint * 1000);
     ui['flip-now'].disabled = true;
-    const future = take.scheduled.findIndex(item => item.time >= now);
-    if (future !== -1) {
-      const queued = take.scheduled.splice(future);
-      take.next = queued[0].index;
-      for (const item of queued) item.bus.disconnect();
-    }
+    discardFutureSlots(take, now);
     schedule(take);
-    drawEnding(take.flipPoint, take.dephased);
+    drawTakeEnding(take);
     save();
   }
 
@@ -616,6 +880,15 @@
     setSong(demo);
     save();
   });
+  ui.example.addEventListener('change', reflectExample);
+  ui['load-example'].addEventListener('click', loadExample);
+  ui.surprise.addEventListener('click', () => {
+    const current = clips.findIndex(clip => clip.id === ui.example.value);
+    const offset = 1 + Math.floor(Math.random() * (clips.length - 1));
+    ui.example.value = clips[(Math.max(0, current) + offset) % clips.length].id;
+    reflectExample();
+    loadExample();
+  });
   ui['add-atom'].addEventListener('click', () => {
     const pitch = Number(ui.pitch.value);
     if (!isPitch(pitch) || phrase.pitches.length >= maxAtoms || phrase.pitchIndexes.has(pitch)) return;
@@ -639,9 +912,35 @@
   ui.flip.addEventListener('input', () => drawEnding());
   ui.flip.addEventListener('change', save);
   ui.loop.addEventListener('change', save);
+  ui.carry.addEventListener('change', save);
   ui.dephase.addEventListener('change', () => { drawEnding(); save(); });
+  ui.evolution.addEventListener('change', () => { stop(); reflectEvolution(); drawBoard(); save(); });
+  ui['tail-strength'].addEventListener('input', () => { reflectEvolution(); drawBoard(); });
+  ui['tail-strength'].addEventListener('change', save);
+  ui['measurement-mode'].addEventListener('change', () => {
+    stop();
+    previewInitialMask = 0;
+    previewInitialStates = null;
+    if (ui['measurement-mode'].value === 'chain') ui.loop.checked = true;
+    reflectMeasurementControls();
+    quantumView.reset(phrase.pitches, ui['measurement-mode'].value === 'chain');
+    drawEnding();
+    save();
+  });
+  ui.strength.addEventListener('input', () => { reflectMeasurementControls(); drawEnding(); });
+  ui.strength.addEventListener('change', save);
+  for (const name of ['gate', 'release', 'volume', 'tempo']) {
+    ui[name].addEventListener('input', () => {
+      reflectMusicalControls();
+      if (name === 'volume' && run?.output) run.output.gain.setTargetAtTime(selectedVolume(), audio.currentTime, .015);
+      if (name === 'tempo') changeTempo();
+    });
+    ui[name].addEventListener('change', save);
+  }
   ui.play.addEventListener('click', () => play(false));
   ui.live.addEventListener('click', () => play(true));
   ui['flip-now'].addEventListener('click', flipNow);
+  ui.example.replaceChildren(...clips.map(clip => new Option(clip.title, clip.id)));
+  reflectExample();
   restore();
 })();
