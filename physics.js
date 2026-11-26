@@ -2,6 +2,11 @@
   const boardRatio = 1.8;
   const blockadeDistance = 22;
   const maxComponentStates = 8192;
+  const unitsPerMicrometer = 3.6;
+  const minRydbergSpacing = 5;
+  const maxRydbergAtoms = 6;
+  // C6 / ℏ = 865723 rad µm^6/µs and Ω = 4 rad/µs in the reference study.
+  const rydbergShiftAt5um = 865723 / (4 * minRydbergSpacing ** 6);
   const evolutions = Object.freeze({
     resonant: Object.freeze({ name: 'Resonant blockade', blockade: true, detuned: false,
       description: 'Uniform resonant drive. Linked atoms cannot both be on.' }),
@@ -13,6 +18,8 @@
       description: 'Each atom oscillates independently. Blockade is off, so any combination of notes is allowed.' }),
     'long-range': Object.freeze({ name: 'Blockade + long-range tails', blockade: true, detuned: false, interactions: true,
       description: 'Ideal short-range blockade plus repulsive 1/r⁶ interactions between every more distant pair. Drag atoms to tune the coupling.' }),
+    rydberg: Object.freeze({ name: 'Full Rydberg', blockade: false, detuned: true,
+      description: 'All atom pairs interact through 1/r⁶ shifts. Close pairs can still both excite. Global detuning shifts each excited atom’s energy.' }),
   });
 
   function gridPoints(count) {
@@ -26,6 +33,31 @@
 
   function distance(a, b) {
     return Math.hypot(a.x - b.x, (a.y - b.y) / boardRatio);
+  }
+
+  function rydbergBoardPoint(x, y) {
+    return { x: 50 + x * unitsPerMicrometer, y: 50 + y * unitsPerMicrometer * boardRatio };
+  }
+
+  function rydbergLayoutIssue(positions) {
+    if (positions.length > maxRydbergAtoms) return `Full Rydberg supports up to ${maxRydbergAtoms} atoms. Remove atoms or load the conductor preset.`;
+    const minimum = minRydbergSpacing * unitsPerMicrometer;
+    if (positions.some((point, i) => positions.slice(0, i).some(other => distance(point, other) < minimum - 1e-9))) {
+      return `Full Rydberg needs at least ${minRydbergSpacing} µm between atoms. Spread the atoms apart or load the conductor preset.`;
+    }
+    return '';
+  }
+
+  function rydbergPairs(positions, shiftAt5um) {
+    const pairs = [];
+    for (let a = 0; a < positions.length; a++) {
+      for (let b = a + 1; b < positions.length; b++) {
+        const radius = distance(positions[a], positions[b]) / unitsPerMicrometer;
+        // The shared solver takes diagonal terms in units of Ω/2.
+        pairs.push({ a, b, coupling: 2 * shiftAt5um * (minRydbergSpacing / radius) ** 6 });
+      }
+    }
+    return pairs;
   }
 
   function blockade(points) {
@@ -233,7 +265,8 @@
     return { states, probabilities, advance, initial, populations, echo, reversible: false };
   }
 
-  function buildPhysics(blocked, evolution = 'resonant', { positions, tailStrength = 1, omegaT } = {}) {
+  function buildPhysics(blocked, evolution = 'resonant',
+    { positions, tailStrength = 1, omegaT, detuning = 0, rydbergStrength = rydbergShiftAt5um } = {}) {
     if (!Object.hasOwn(evolutions, evolution)) throw new RangeError(`Unknown evolution: ${evolution}`);
     if (!evolutions[evolution].blockade) blocked = blocked.map(() => 0);
     // Disconnected groups evolve independently under the same global drive.
@@ -242,6 +275,20 @@
       throw new RangeError('Evolution duration ΩT must be positive and finite.');
     }
     const scale = omegaT === undefined ? 3.84 / Math.sqrt(Math.max(4, blocked.length)) : omegaT / 2;
+    if (evolution === 'rydberg') {
+      if (!Array.isArray(positions) || positions.length !== blocked.length ||
+          positions.some(point => !Number.isFinite(point?.x) || !Number.isFinite(point?.y))) {
+        throw new TypeError('Full Rydberg requires a finite position for each atom.');
+      }
+      if (!Number.isFinite(detuning) || !Number.isFinite(rydbergStrength) || rydbergStrength < 0) {
+        throw new RangeError('Full Rydberg requires finite detuning and a nonnegative interaction strength.');
+      }
+      if (rydbergLayoutIssue(positions)) return null;
+      if (!positions.length) return [];
+      const pairs = rydbergStrength === 0 ? [] : rydbergPairs(positions, rydbergStrength);
+      const model = buildComponent(blocked, scale, blocked.map(() => 2 * detuning), pairs, true);
+      return [{ sites: blocked.map((_, site) => site), model }];
+    }
     if (evolution === 'long-range') {
       const pairs = interactionPairs(positions, tailStrength);
       if (positions.length !== blocked.length || blockade(positions).blocked.some((mask, i) => mask !== blocked[i])) {
@@ -528,6 +575,7 @@
   }
 
   const physics = { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
+    rydbergBoardPoint, rydbergLayoutIssue,
     boardMask, basisSummary, freshReadout, weakReadouts };
   if (typeof module === 'object' && module.exports) module.exports = physics;
   else globalThis.RydbergPhysics = physics;

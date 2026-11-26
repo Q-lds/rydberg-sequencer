@@ -45,21 +45,23 @@ function diagonalize(matrix) {
   assert.fail('Reference eigensolver failed to converge');
 }
 
-function referenceSystem(blocked, { evolution = 'resonant', driveSign = 1, positions, tailStrength = 1 } = {}) {
+function referenceSystem(blocked,
+  { evolution = 'resonant', driveSign = 1, positions, tailStrength = 1, omegaT, detuning = 0 } = {}) {
   assert.ok(blocked.length <= 8, 'Dense reference is only intended for small registers');
-  if (evolution === 'independent') blocked = blocked.map(() => 0);
+  if (evolution === 'independent' || evolution === 'rydberg') blocked = blocked.map(() => 0);
   const states = [];
   for (let mask = 0; mask < 2 ** blocked.length; mask++) {
     if (blocked.every((neighbors, site) => !(mask & (1 << site)) || !(mask & neighbors))) states.push(mask);
   }
   // In normalized phrase time, gamma = Omega*T/2, not Omega*T.
-  const gamma = 3.84 / Math.sqrt(Math.max(4, blocked.length));
+  const gamma = omegaT === undefined ? 3.84 / Math.sqrt(Math.max(4, blocked.length)) : omegaT / 2;
   const h = states.map(from => states.map(to => {
     if (from === to) {
       let energy = blocked.reduce((energy, _, site) => {
         if (!(from & (1 << site))) return energy;
         if (evolution === 'detuned') return energy - gamma;
         if (evolution === 'staggered') return energy - gamma * (-1) ** site;
+        if (evolution === 'rydberg') return energy - 2 * gamma * detuning;
         return energy;
       }, 0);
       if (evolution === 'long-range') {
@@ -70,6 +72,17 @@ function referenceSystem(blocked, { evolution = 'resonant', driveSign = 1, posit
             if (!(from & (1 << a)) || !(from & (1 << b))) continue;
             const r = Math.hypot(positions[a].x - positions[b].x, (positions[a].y - positions[b].y) / 1.8);
             energy += gamma * tailStrength * (22 / r) ** 6;
+          }
+        }
+      }
+      if (evolution === 'rydberg') {
+        // The full model keeps every basis state and every occupied pair.
+        for (let a = 0; a < blocked.length; a++) {
+          for (let b = a + 1; b < blocked.length; b++) {
+            if (!(from & (1 << a)) || !(from & (1 << b))) continue;
+            const x = (positions[a].x - positions[b].x) / 3.6;
+            const y = (positions[a].y - positions[b].y) / (3.6 * 1.8);
+            energy += 2 * gamma * (865723 / 4) / (x * x + y * y) ** 3;
           }
         }
       }

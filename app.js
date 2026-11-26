@@ -1,5 +1,6 @@
 (() => {
-  const { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance, boardMask, freshReadout, weakReadouts } = globalThis.RydbergPhysics;
+  const { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
+    boardMask, freshReadout, weakReadouts, rydbergBoardPoint, rydbergLayoutIssue } = globalThis.RydbergPhysics;
   const { clips, encodeMidi } = globalThis.RydbergExamples;
   const root = document.getElementById('rydberg-music-game');
   const ui = Object.fromEntries([...root.querySelectorAll('[data-ui]')].map(element => [element.dataset.ui, element]));
@@ -28,6 +29,13 @@
         [50, 70 - 2 * trimerHeight / 3], [41, 70 + trimerHeight / 3], [59, 70 + trimerHeight / 3]],
       initial: '000000',
       tailStrength: 200,
+    },
+    conductor: {
+      pitches: [48, 52, 55, 64, 67],
+      // Coordinates in µm, in ascending pitch order: conductor, far, near.
+      points: [[0, 0], [-10, -2.5], [-10, 2.5], [6, -2.5], [6, 2.5]],
+      initial: '00000',
+      evolution: 'rydberg',
     },
   };
   const demoNotes = [[48, 60, 64], [55, 60, 64, 67], [55, 62, 67, 71], [55, 60, 64, 69], [48, 60, 67], [55, 64, 67, 71], [48, 60, 64, 69], [55, 62, 67, 71]]
@@ -327,16 +335,17 @@
   function loadExperiment() {
     const picker = ui.experiment;
     if (!isAutonomous() || !Object.hasOwn(experiments, picker.value)) return;
-    const { pitches, points, initial, tailStrength = 100 } = experiments[picker.value];
+    const { pitches, points, initial, evolution = 'resonant', tailStrength = 100 } = experiments[picker.value];
     stop();
     autonomousSetup.added = new Set(pitches);
     autonomousSetup.positions = new Map(pitches.map((pitch, i) => {
       const [x, y] = points[i];
-      return [pitch, { x, y }];
+      return [pitch, evolution === 'rydberg' ? rydbergBoardPoint(x, y) : { x, y }];
     }));
     selected = undefined;
-    ui.evolution.value = 'resonant';
+    ui.evolution.value = evolution;
     ui['tail-strength'].value = tailStrength;
+    if (evolution === 'rydberg') ui['global-detuning'].value = 0;
     ui['evolution-duration'].value = 24;
     ui['initial-configuration'].value = initial;
     picker.value = '';
@@ -375,6 +384,7 @@
   const selectedFlip = () => Number(ui.flip.value) / 1000;
   const selectedStrength = () => ui['measurement-mode'].value === 'fresh' ? null : Number(ui.strength.value) / 100;
   const selectedTailStrength = () => Number(ui['tail-strength'].value) / 100;
+  const selectedDetuning = () => Number(ui['global-detuning'].value) / 100;
   const selectedGate = () => Number(ui.gate.value) / 100;
   const selectedRelease = () => Number(ui.release.value) / 1000;
   const selectedVolume = () => Number(ui.volume.value) / 100;
@@ -415,11 +425,18 @@
 
   function reflectEvolution() {
     const evolution = evolutions[ui.evolution.value];
+    const fullRydberg = ui.evolution.value === 'rydberg';
     ui['evolution-help'].textContent = evolution.description;
     ui['tail-controls'].hidden = !evolution.interactions;
+    ui['detuning-controls'].hidden = !fullRydberg;
+    const detuning = selectedDetuning();
+    ui['detuning-value'].textContent = `${detuning > 0 ? '+' : ''}${detuning}`;
+    ui['global-detuning'].setAttribute('aria-valuetext', `${detuning} times Omega`);
     ui['tail-value'].textContent = `${Number(selectedTailStrength().toFixed(2))} × Ω/2`;
     ui['tail-strength'].setAttribute('aria-valuetext', `${selectedTailStrength()} times Omega over two`);
-    ui['flip-help'].textContent = evolution.interactions && selectedTailStrength() > 0
+    ui['flip-help'].textContent = fullRydberg
+      ? 'The phase flip reverses the drive. Detuning and interaction energies stay on.'
+      : evolution.interactions && selectedTailStrength() > 0
       ? 'The phase flip reverses the drive; long-range interactions stay on. A halfway flip need not return to silence.'
       : evolution.detuned
       ? 'The phase flip reverses the drive; detuning stays on. A halfway flip need not return to silence.'
@@ -494,7 +511,7 @@
       : physics.components.reduce((joint, { model }) => joint * restChance(model, flipPoint, dephased), 1);
     // Tail effects can be subtle: retain two decimal places so a near-perfect
     // echo is distinguishable from the exact zero-strength return.
-    const digits = evolutions[ui.evolution.value].interactions ? 2 : 0;
+    const digits = evolutions[ui.evolution.value].interactions || ui.evolution.value === 'rydberg' ? 2 : 0;
     const percentage = Number((clamp(rest, 0, 1) * 100).toFixed(digits));
     ui.rest.textContent = `${percentage}% chance of a rest${trajectory ? ' on this trajectory' : ''}`;
   }
@@ -509,10 +526,13 @@
     const evolution = ui.evolution.value;
     const activeBonds = evolutions[evolution].blockade ? graph.bonds : [];
     const longRange = !!evolutions[evolution].interactions;
+    const fullRydberg = evolution === 'rydberg';
     const tails = longRange ? interactionPairs(points, selectedTailStrength()) : [];
-    // Tail energies depend on the actual distances, even while blockade edges
+    // Pair energies depend on the actual distances, even while blockade edges
     // remain unchanged. Include coordinates and strength in cache invalidation.
-    const geometry = longRange ? `:${selectedTailStrength()}:${points.map(point => `${point.x},${point.y}`).join(';')}` : '';
+    const detuning = fullRydberg ? selectedDetuning() : 0;
+    const geometry = longRange || fullRydberg
+      ? `:${fullRydberg ? detuning : selectedTailStrength()}:${points.map(point => `${point.x},${point.y}`).join(';')}` : '';
     const duration = Number(ui['evolution-duration'].value);
     const omegaT = isAutonomous() && duration >= 1 && duration <= 48 ? duration : undefined;
     const graphKey = `${evolution}:${graph.blocked.join(',')}${geometry}:${omegaT}`;
@@ -540,17 +560,18 @@
     previewInitialStates = null;
     ui['pass-status'].hidden = true;
     physics = { key: graphKey, bonds: activeBonds,
-      components: buildPhysics(graph.blocked, evolution, { positions: points, tailStrength: selectedTailStrength(), omegaT }) };
+      components: buildPhysics(graph.blocked, evolution, { positions: points, tailStrength: selectedTailStrength(), omegaT, detuning }) };
     const pairs = activeBonds.map(([a, b]) => `${noteName(phrase.pitches[a])} with ${noteName(phrase.pitches[b])}`);
     const total = pairs.length;
-    ui.bonds.textContent = !evolutions[evolution].blockade ? 'Blockade off · atoms evolve independently'
+    ui.bonds.textContent = fullRydberg ? 'Finite interactions between every pair · all configurations allowed'
+      : !evolutions[evolution].blockade ? 'Blockade off · atoms evolve independently'
       : longRange ? `${total} blocked pairs · ${tails.length} long-range pairs · dashed links show interaction tails`
       : total ? `${total} blocked ${total === 1 ? 'pair' : 'pairs'} · linked notes cannot sound together` : 'No blocked pairs';
     ui.bonds.setAttribute('aria-label', total ? `${ui.bonds.textContent}. ${pairs.join(', ')}.` : ui.bonds.textContent);
     const limited = !physics.components;
     ui.play.disabled = ui.live.disabled = limited || !phrase.pitches.length;
     ui['layout-status'].hidden = !limited;
-    ui['layout-status'].textContent = !limited ? '' : longRange
+    ui['layout-status'].textContent = !limited ? '' : fullRydberg ? rydbergLayoutIssue(points) : longRange
       ? 'Long-range interactions couple the whole array. This layout exceeds 8,192 allowed configurations. Remove atoms, move more into blockade range, or set tail strength to zero.'
       : 'Too many configurations in one linked group. Split the group or move more atoms into blockade range to play this layout.';
     validateAutonomous();
@@ -693,6 +714,7 @@
       ui.evolution.value = Object.hasOwn(evolutions, saved?.evolution) ? saved.evolution : 'resonant';
       if (Number.isFinite(saved?.strength)) ui.strength.value = clamp(saved.strength, 0, 100);
       if (Number.isFinite(saved?.tailStrength)) ui['tail-strength'].value = clamp(saved.tailStrength, 0, 300);
+      if (Number.isFinite(saved?.globalDetuning)) ui['global-detuning'].value = clamp(saved.globalDetuning, -100, 200);
       if (Number.isFinite(saved?.gate)) ui.gate.value = clamp(saved.gate, 10, 200);
       if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 500);
       if (Number.isFinite(saved?.volume)) ui.volume.value = clamp(saved.volume, 0, 100);
@@ -729,6 +751,7 @@
         measurementMode: ui['measurement-mode'].value, strength: Number(ui.strength.value),
         evolution: ui.evolution.value,
         tailStrength: Number(ui['tail-strength'].value),
+        globalDetuning: Number(ui['global-detuning'].value),
         gate: Number(ui.gate.value), release: Number(ui.release.value), volume: Number(ui.volume.value),
         tempo: Number(ui.tempo.value),
         positions: Object.fromEntries(demoSetup.positions), added: [...demoSetup.added], removed: [...demoSetup.removed],
@@ -781,7 +804,7 @@
     ui.play.textContent = isAutonomous() ? 'Play' : 'Play phrase';
     ui.live.textContent = 'Play live';
     ui['flip-now'].disabled = true;
-    ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = false;
+    ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = false;
     ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = false;
     clearSound();
     quantumView.stop();
@@ -965,7 +988,7 @@
       ui[live ? 'live' : 'play'].textContent = 'Stop';
       ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = true;
       ui['flip-now'].disabled = !live;
-      ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = true;
+      ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = true;
       preparePass(take, autonomous ? autonomousInitialMask : 0);
       if (autonomous) trajectoryForTake(take);
       drawTakeEnding(take);
@@ -1080,6 +1103,8 @@
   ui['initial-configuration'].addEventListener('change', () => { validateAutonomous(); save(); });
   ui['tail-strength'].addEventListener('input', () => { reflectEvolution(); drawBoard(); });
   ui['tail-strength'].addEventListener('change', save);
+  ui['global-detuning'].addEventListener('input', reflectEvolution);
+  ui['global-detuning'].addEventListener('change', () => { stop(); reflectEvolution(); drawBoard(); save(); });
   ui['measurement-mode'].addEventListener('change', () => {
     stop();
     previewInitialMask = 0;

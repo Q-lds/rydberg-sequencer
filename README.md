@@ -1,6 +1,6 @@
 # Rydberg Sequencer
 
-A browser sequencer with five selectable Hamiltonians. Open `index.html` in a
+A browser sequencer with six selectable Hamiltonians. Open `index.html` in a
 browser to arrange atoms, load MIDI, and compare coherent echoes with dephasing
 and weak measurement trajectories.
 
@@ -19,9 +19,9 @@ continuously, and the full simulated state evolves through every internal
 32-sample boundary. There is no MIDI mask, phase flip, probe or special ending
 in this mode. Each new Play starts from the chosen initial configuration.
 
-**Load experiment** configures the board and starting state for two simulations:
+**Load experiment** configures the board, Hamiltonian, and starting state:
 
-- **Many-body scar** uses ten sites in an open PXP chain, starting from
+- **Many-body scar** uses ten sites in an ideal blockade chain, starting from
   `1010101010`. The path is folded on the board so that only consecutive sites
   block each other. The original configuration returns with probability about
   0.7688 at Ωt = 9.4. This is a point on the simulated trajectory. The audible
@@ -32,14 +32,21 @@ in this mode. Each new Play starts from the chosen initial configuration.
   probability is the product of their individual vacuum probabilities. Choose
   **Blockade + long-range tails** to couple the clusters without moving them.
   The preset sets tail strength to 2 × Ω/2 for this comparison.
-
-Both experiments use ideal blockade. The tails act within the allowed
-configuration space, so the results describe the projected simulator.
+- **Quantum conductor** uses **Full Rydberg** with two dimers and a conductor
+  atom. Start at **Global detuning (Δ/Ω) = 0**, then stop and try **+1**. When C3
+  (the conductor) is excited, the nearby E4/G4 dimer has lower mean excitation
+  at 0 and higher mean excitation at +1. E3/G3 form the distant dimer. Each
+  excited atom, including the conductor, sounds its pitch on the same fixed
+  sampling clock. See the [numerical comparison](docs/math.md#full-rydberg-and-the-quantum-conductor).
 
 Use **Evolution → Hamiltonian** to select resonant blockade, uniform detuning,
-alternating detuning by pitch order, or independent atoms with blockade off.
-Detuned choices use `Delta=Omega/2`. Phase flips reverse the drive while leaving
-detuning on. The selection is saved between visits and locked during playback.
+alternating detuning by pitch order, independent atoms, projected interaction
+tails, or Full Rydberg. The detuned blockade choices use `Delta=Omega/2`.
+Full Rydberg supports up to six atoms at a simulated spacing of at least 5 µm.
+Every pair interacts through a finite repulsive shift proportional to 1/r⁶, so
+all bit strings are available. Phase flips in MIDI mode reverse the drive while
+leaving interaction and detuning energies on. Hamiltonian controls are saved
+between visits and locked during playback.
 
 **Readout mode → Quantum chain** carries the complete wavefunction across loops:
 amplitudes, relative phases, and correlations. Boundary chords are sampled for
@@ -130,9 +137,12 @@ runs the same check on pushes and pull requests.
   input, signed amplitudes and reversibility, collective bright/dark states,
   Born sampling, exact weak measurement histories, density matrix ensembles,
   projective measurement ensembles, and a 6,765-state numerical stress case.
-- `tests/evolutions.test.cjs`: each Hamiltonian against the independent reference
+- `tests/evolutions.test.cjs`: the original Hamiltonians against the independent reference
   on all small graphs, both drive signs, detuned analytical formulas, complex
   amplitudes, phase flips, dephasing, weak probe ensembles, and 24-atom cases.
+- `tests/full-rydberg.test.cjs`: exact Rabi and blockade limits, complex
+  amplitudes against dense evolution, the Python conductor detuning scan, and
+  fixed-clock playback of all sampled bits.
 - `tests/app.test.cjs`: the real app scripts with DOM/audio boundaries, covering
   selector wiring, persistence, blockade display, previews, and playback locking.
 - `tests/long-range.test.cjs`: the inverse-sixth law, pair phases, independent
@@ -142,14 +152,14 @@ runs the same check on pushes and pull requests.
 - `tests/loops.test.cjs`: fresh outcomes across actual loop playback, carried
   measurement results, reset mode, live-flip history, preview/audio consistency,
   deterministic echoes, late timers, and independent mathematical references for
-  nonzero starting configurations in every Hamiltonian.
+  nonzero starting configurations in the five original models.
 - `tests/state-view.test.cjs`: independent before/after probabilities and phases
-  for all Hamiltonians, weak signals versus full measurements, unchanged random
+  for the five original models, weak signals versus full measurements, unchanged random
   draws and playback, bounded summaries on 24 atoms, audio-clock synchronization,
   carried ending displays, and Hold view.
 - `tests/quantum-chain.test.cjs`: coherent versus measured loop boundaries,
   opposite-phase states with identical populations, carried complex amplitudes
-  and probes against the independent solver for all five Hamiltonians, sample
+  and probes against the independent solver for the five original models, sample
   independence, vector validation and immutability, long-run norm/phase,
   the 24-atom interacting chain, actual loop playback, live flips, and inspection.
 - `tests/music-controls.test.cjs`: actual oscillator duration and fade automation,
@@ -157,12 +167,12 @@ runs the same check on pushes and pull requests.
   completion, audio-node cleanup, note highlights, and unchanged quantum states.
 - `tests/tempo.test.cjs`: half/double speed, live speed changes, queued-note
   cancellation, delayed MIDI onsets, continuous position, live flips, inspector
-  synchronization, carried trajectories in all Hamiltonians, MIDI tempo maps,
+  synchronization, carried trajectories in the five original models, MIDI tempo maps,
   release tails, saved settings, and late timers.
 - `tests/site.test.cjs`: a runnable Pages bundle, relative asset/download URLs,
   exact MIDI files, license, and clean reproducible output.
 - `tests/midi-examples.test.cjs`: real MIDI import and playback for all five clips
-  and all five Hamiltonians, phrase selection, downloads, tempo changes, surprise
+  and the five original models, phrase selection, downloads, tempo changes, surprise
   selection, and pending-import cancellation.
 - `tests/helpers/reference.cjs`: a test-only dense Hamiltonian reference using
   symmetric eigendecomposition and explicit complex state/density matrix algebra.

@@ -5,7 +5,7 @@
 Each pitch is a two-level atom: `0` is off and `1` is excited. In the four blockade
 modes, positions define an undirected blockade graph. Its allowed bit strings are
 exactly the independent sets of that graph: no linked pair may both have bit `1`.
-Independent atoms ignore this graph and allow all bit strings.
+Independent atoms and Full Rydberg allow all bit strings.
 
 Let `P` project onto these allowed states, `X_i` flip atom `i`, and
 `n_i=|1><1|_i` count its excitation. Resonant blockade uses
@@ -18,7 +18,7 @@ Here `A` connects allowed states that differ by exactly one bit. This is the
 zero-detuning drive convention in
 [Pasqal's Hamiltonian documentation](https://docs.pasqal.com/pulser/conventions/),
 projected onto the hard blockade subspace. With phrase duration `T` and normalized
-time `u=t/T`, the implementation uses
+time `u=t/T`, MIDI mode uses
 
 \[
 \gamma = \Omega T/2 = \frac{3.84}{\sqrt{\max(4,N)}}.
@@ -28,7 +28,8 @@ Thus `gamma` is half the total Rabi pulse area, rather than the physical Rabi
 frequency itself. The numerical constant is a musical choice. Changing MIDI
 tempo changes physical playback duration while preserving evolution as a
 function of phrase progress. All disconnected components share the value of
-`gamma` calculated for the whole register.
+`gamma` calculated for the whole register. Autonomous mode derives `gamma` from
+the selected ΩT directly.
 
 The selector provides these dimensionless Hamiltonians `K=HT/hbar`:
 
@@ -39,8 +40,9 @@ The selector provides these dimensionless Hamiltonians `K=HT/hbar`:
 | Alternating detuning | `gamma*A - gamma*sum_i (-1)^i n_i` | Blockade independent sets |
 | Independent atoms | `gamma*sum_i X_i` | All bit strings |
 | Blockade + long-range tails | `gamma*A + gamma*lambda*sum_(i<j) (Rb/r_ij)^6*n_i*n_j` | Blockade independent sets |
+| Full Rydberg | `gamma*sum_i X_i - Delta*T*sum_i n_i + sum_(i<j) C6*T/(hbar*r_ij^6)*n_i*n_j` | All bit strings |
 
-Evolution over normalized duration `u` is `exp(-i*K*u)`. The detuned modes fix
+Evolution over normalized duration `u` is `exp(-i*K*u)`. The detuned blockade modes fix
 `Delta=Omega/2`, so `Delta*T=gamma`. Indices start at zero on the lowest pitch
 and follow ascending pitch order; alternating signs use these original register
 indices even when connected components reorder their atoms internally.
@@ -90,6 +92,50 @@ original component factorization and resonant trajectories exactly.
 Both coordinates and tail strength are included in model cache invalidation.
 Moving atoms can change the interaction without changing any blockade edge.
 
+## Full Rydberg and the quantum conductor
+
+In Full Rydberg the Hamiltonian keeps the entire basis and uses
+
+\[
+\frac{H}{\hbar\Omega} =
+\frac12\sum_i X_i
+-\frac{\Delta}{\Omega}\sum_i n_i
++\sum_{i<j}\frac{C_6}{\hbar\Omega r_{ij}^6}n_i n_j .
+\]
+
+The model uses Ω = 4 rad/µs and C₆/ℏ = 865723 rad µm⁶/µs from the reference
+study. A micrometre spans 3.6 horizontal board units, with the same 1.8 aspect
+correction on the vertical axis as blockade. The interactive simulator accepts
+up to six atoms with pair separations of at least 5 µm. The shared complex
+propagator evolves up to 64 amplitudes. Global detuning Δ/Ω is adjustable from
+−1 to +2. In autonomous mode, ΩT/32 sets the physical spacing between joint
+Born draws. Changing tempo only changes how quickly those draws are played.
+
+The conductor preset starts in the vacuum. The conductor sits at (0, 0) µm,
+the distant dimer at (−10, ±2.5) µm, and the nearby dimer at (6, ±2.5) µm.
+The distance from the conductor to each nearby atom is 6.5 µm, giving an
+interaction of approximately 2.87 ℏΩ. The detuning lowers the energy of the
+joint conductor–dimer excitation. The resulting correlations can enhance or
+suppress either dimer's activity under the same global drive.
+
+An independent dense Python eigendecomposition calculated 481 time points
+at Ωt = 0, 0.05, …, 24. For each dimer, the conditional difference is
+`E[N | conductor off] − E[N | conductor on]`, averaged over points where the
+conductor excitation probability lies in [0.1, 0.9]. The mean excitation
+and the conductor's reduced-state linear entropy use all 481 points.
+
+| Δ/Ω | Nearby difference | Distant difference | Mean conductor excitation | Mean linear entropy |
+| ---: | ---: | ---: | ---: | ---: |
+| −0.5 | +0.484983 | −0.002228 | 0.170188 | 0.123755 |
+| 0 | +0.379827 | −0.006499 | 0.180094 | 0.163909 |
+| +0.5 | +0.071138 | −0.014935 | 0.195995 | 0.159039 |
+| +1 | −0.442644 | −0.011812 | 0.259944 | 0.248851 |
+
+The JavaScript regression matches the Python reference within 1e-10 using
+values recorded to 12 decimal places. The nearby conditional difference switches from
+suppression to enhancement. The diagnostic grid is independent of playback's
+fixed sampling clock.
+
 ## Phase reversal and dephasing
 
 A phase change of pi changes only the drive sign. For resonant blockade and
@@ -132,7 +178,7 @@ times its return probability under `K_-`. Both Hamiltonians are real symmetric,
 so their transition probabilities are reciprocal. Also,
 `K_-=Q*K_+*Q`, with the parity matrix `Q_bb=(-1)^popcount(b)`, so the two drive
 signs have the same transition probabilities between basis states. At halfway,
-the dephased rest probability therefore simplifies to `sum_b p_b²` in all five
+the dephased rest probability therefore simplifies to `sum_b p_b²` in all
 modes, with `p_b=|<b|exp(-i*K_+/2)|0>|²`.
 
 ## Weak measurement
@@ -244,16 +290,15 @@ measured, then evolved for another has return probability
 `cos²(2*gamma)`. A closed-form regression test checks this two-pass ensemble.
 Tests also compare nonzero initial configurations, four successive carried
 wavefunctions, and subsequent local probes with the independent complex solver
-for all five Hamiltonians. They compare full complex amplitudes as well as rest
+for the five original models. They compare full complex amplitudes as well as rest
 probabilities, check that sound samples cannot affect the state, and check phase
 and norm over 300 coherent single-atom passes and three 24-atom interacting passes.
 
 The preview and playback use the same pass realization. A live flip preserves
 the same draws before the flip, and the next loop carries the ending obtained
-with the actual flip timing. If a browser timer is late enough to skip unheard
-cycles, the scheduler resumes on the audio clock from the last prepared pass's
-full state or measured ending, according to mode; it does not simulate hidden
-intermediate passes.
+with the actual flip timing. If a browser timer skips unheard cycles, MIDI
+playback resumes from the last prepared pass's state or measured ending.
+Autonomous playback evolves the full state through the elapsed cycles.
 
 ## Live state inspection
 

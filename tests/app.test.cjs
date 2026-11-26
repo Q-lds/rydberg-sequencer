@@ -4,9 +4,10 @@ const { loadApp } = require('./helpers/app-harness.cjs');
 const { gridPoints, blockade } = require('../physics.js');
 const { referenceSystem } = require('./helpers/reference.cjs');
 
-test('the selector contains all five Hamiltonians and changes the actual ending calculation', async () => {
+test('the selector offers six models and still changes the existing ending calculations', async () => {
   const app = loadApp({ measurementMode: 'fresh' });
-  assert.deepEqual(app.ui.evolution.children.map(option => option.value), ['resonant', 'detuned', 'staggered', 'independent', 'long-range']);
+  assert.deepEqual(app.ui.evolution.children.map(option => option.value),
+    ['resonant', 'detuned', 'staggered', 'independent', 'long-range', 'rydberg']);
   const { blocked } = blockade(gridPoints(8));
   for (const evolution of ['resonant', 'detuned', 'staggered', 'independent', 'long-range']) {
     await app.change('evolution', evolution);

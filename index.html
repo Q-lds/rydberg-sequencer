@@ -17,7 +17,7 @@
     <header class="page-header">
       <div>
         <h1>Rydberg Sequencer</h1>
-        <p>Five quantum evolution models · <a href="#how-it-works">How it works</a></p>
+        <p>Six quantum evolution models · <a href="#how-it-works">How it works</a></p>
       </div>
       <div class="header-controls">
         <span data-ui="pass-status" class="subtle" aria-live="polite" hidden></span>
@@ -120,6 +120,7 @@
                 <option value="">Choose a preset…</option>
                 <option value="scar">Many-body scar · 10 atoms</option>
                 <option value="superatoms">Superatoms · 1 + 2 + 3 atoms</option>
+                <option value="conductor">Quantum conductor · 5 atoms</option>
               </select>
             </label>
             <label class="evolution-control">Evolution duration (ΩT)
@@ -138,6 +139,7 @@
               <option value="staggered">Alternating detuning</option>
               <option value="independent">Independent atoms</option>
               <option value="long-range">Blockade + long-range tails</option>
+              <option value="rydberg">Full Rydberg</option>
             </select>
           </label>
           <p id="evolution-help" data-ui="evolution-help" class="subtle" aria-live="polite"></p>
@@ -148,6 +150,14 @@
             </div>
             <input id="rydberg-tail-strength" data-ui="tail-strength" type="range" min="0" max="300" step="5" value="100" aria-describedby="tail-help">
             <p id="tail-help" class="subtle">Pair shift at the blockade radius. Falls as 1/r⁶ beyond it. Short-range exclusion stays on; zero restores Resonant blockade.</p>
+          </div>
+          <div class="strength-controls" data-ui="detuning-controls" hidden>
+            <div class="section-heading">
+              <label for="global-detuning">Global detuning (Δ/Ω)</label>
+              <output data-ui="detuning-value" for="global-detuning">0</output>
+            </div>
+            <input id="global-detuning" data-ui="global-detuning" type="range" min="-100" max="200" step="5" value="0" aria-describedby="detuning-help">
+            <p id="detuning-help" class="subtle">For the conductor preset, compare 0 and +1. C3 is the conductor. E4 and G4 are the nearby dimer.</p>
           </div>
         </section>
 
@@ -234,9 +244,9 @@
       </div>
       <div class="guide-steps">
         <details class="guide-step">
-          <summary>Hamiltonians <span>Five ways to evolve</span></summary>
+          <summary>Hamiltonians <span>Six ways to evolve</span></summary>
           <div class="guide-content">
-          <p><strong>Resonant blockade</strong> drives all atoms equally. <strong>Detuned blockade</strong> adds the same excitation offset to every atom. <strong>Alternating detuning</strong> alternates that offset by ascending pitch order. <strong>Independent atoms</strong> turns blockade off. <strong>Blockade + long-range tails</strong> adds a finite interaction between every pair beyond the blockade radius.</p>
+          <p><strong>Resonant blockade</strong> drives all atoms equally. <strong>Detuned blockade</strong> adds the same excitation offset to every atom. <strong>Alternating detuning</strong> alternates that offset by ascending pitch order. <strong>Independent atoms</strong> turns blockade off. <strong>Blockade + long-range tails</strong> adds a finite interaction between every pair beyond the blockade radius. <strong>Full Rydberg</strong> includes every pair and keeps every excitation configuration in the simulation.</p>
           <p>Let <math><msub><mi>X</mi><mi>i</mi></msub></math> flip atom <math><mi>i</mi></math>, <math><msub><mi>n</mi><mi>i</mi></msub></math> count its excitation, and <math><mi>P</mi></math> project onto blockade-allowed states. The Hamiltonians are:</p>
           <div class="equations">
             <math display="block" aria-label="Resonant blockade: H over h bar equals Omega over two times P sum X i P">
@@ -255,9 +265,10 @@
               <mfrac><msub><mi>H</mi><mtext>tail</mtext></msub><mi>ℏ</mi></mfrac><mo>=</mo><mfrac><msub><mi>H</mi><mtext>res</mtext></msub><mi>ℏ</mi></mfrac><mo>+</mo><mi>P</mi><mo>(</mo><munder><mo>∑</mo><mrow><mi>i</mi><mo>&lt;</mo><mi>j</mi></mrow></munder><mi>J</mi><msup><mrow><mo>(</mo><mfrac><msub><mi>R</mi><mi>b</mi></msub><msub><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mfrac><mo>)</mo></mrow><mn>6</mn></msup><msub><mi>n</mi><mi>i</mi></msub><msub><mi>n</mi><mi>j</mi></msub><mo>)</mo><mi>P</mi>
             </math>
           </div>
-          <p>The detuned choices use <math><mi>Δ</mi><mo>=</mo><mi>Ω</mi><mo>/</mo><mn>2</mn></math>. Alternating indices start at zero on the lowest pitch. A phase flip reverses only the drive term; detuning stays on, so a halfway flip generally does not undo the full evolution.</p>
+          <p>The detuned blockade choices use <math><mi>Δ</mi><mo>=</mo><mi>Ω</mi><mo>/</mo><mn>2</mn></math>. Alternating indices start at zero on the lowest pitch. A phase flip reverses only the drive term; detuning stays on, so a halfway flip generally does not undo the full evolution.</p>
           <p>Long-range tail strength sets <math><mi>J</mi><mo>/</mo><mo>(</mo><mi>Ω</mi><mo>/</mo><mn>2</mn><mo>)</mo></math> between 0 and 3. The interaction also stays on after a phase flip. Every distant pair contributes, with no outer distance cutoff. Dashed cyan links show those tails; solid gold links retain ideal blockade. This is a projected blockade model, so short-range double excitations remain excluded.</p>
           <p>Tails couple otherwise separate groups, so the full array must fit within 8,192 allowed configurations. Crowded arrays can still reach 24 atoms. Widely separated arrays may need fewer atoms; setting tail strength to zero restores component factorization.</p>
+          <p>Full Rydberg uses finite repulsive interactions at every distance, up to six atoms with a 5 µm minimum spacing. Load <strong>Quantum conductor</strong> in Autonomous playback and compare <strong>Global detuning</strong> at 0 and +1. Follow the nearby E4 and G4 atoms in the state display while C3 acts as the conductor.</p>
           </div>
         </details>
         <details class="guide-step">
