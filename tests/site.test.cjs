@@ -54,14 +54,44 @@ test('the built site runs the actual app, loads its clips, and changes tempo dur
   assert.deepEqual(fs.readFileSync(path.join(destination, download)), Buffer.from(encodeMidi(clips[0])));
 });
 
-test('rebuilding removes stale output and never replaces the source directory', t => {
+test('rebuilding removes stale files listed in the manifest and refuses to touch other files', t => {
   const destination = buildSite(staging(t));
+  const manifest = path.join(destination, '.rydberg-build.json');
+  const previous = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   fs.writeFileSync(path.join(destination, 'stale.txt'), 'old output');
+  fs.writeFileSync(manifest, JSON.stringify([...previous, 'stale.txt']));
   buildSite(destination);
   assert.equal(fs.existsSync(path.join(destination, 'stale.txt')), false);
+  fs.writeFileSync(path.join(destination, 'notes.txt'), 'keep me');
+  assert.throws(() => buildSite(destination), /Unexpected site output file/);
+  assert.equal(fs.readFileSync(path.join(destination, 'notes.txt'), 'utf8'), 'keep me');
+});
+
+test('the builder refuses source directories, aliases into the source and unowned output', t => {
   assert.throws(() => buildSite(root), /separate site output/);
   assert.throws(() => buildSite(path.dirname(root)), /separate site output/);
   assert.throws(() => buildSite(path.parse(root).root), /separate site output/);
   assert.throws(() => buildSite(path.join(root, 'examples')), /separate site output/);
+  const destination = staging(t);
+  const sourceAlias = path.join(path.dirname(destination), 'source-alias');
+  fs.symlinkSync(root, sourceAlias, 'dir');
+  assert.throws(() => buildSite(path.join(sourceAlias, 'test-output')), /separate site output/);
+  assert.throws(() => buildSite(sourceAlias), /symlink/);
+  fs.mkdirSync(destination);
+  const sentinel = path.join(destination, 'notes.txt');
+  fs.writeFileSync(sentinel, 'keep me');
+  assert.throws(() => buildSite(destination), /empty output directory/);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep me');
   assert.ok(fs.existsSync(path.join(root, 'app.js')));
+});
+
+test('a symlink inside previously generated output is rejected without following it', t => {
+  const destination = buildSite(staging(t));
+  const external = path.join(path.dirname(destination), 'outside.txt');
+  const asset = path.join(destination, 'app.js');
+  fs.writeFileSync(external, 'keep me');
+  fs.unlinkSync(asset);
+  fs.symlinkSync(external, asset);
+  assert.throws(() => buildSite(destination), /Unexpected site output entry/);
+  assert.equal(fs.readFileSync(external, 'utf8'), 'keep me');
 });
