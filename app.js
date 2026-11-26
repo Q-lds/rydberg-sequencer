@@ -10,6 +10,26 @@
   const phraseBeats = 8;
   const maxFileSize = 16 * 1024 * 1024;
   const maxAtoms = 24;
+  const samplesPerCycle = 32;
+  const sampleSeconds = .16;
+  const autonomousPitches = [48, 55, 60, 62, 64, 67, 69, 71];
+  const trimerHeight = 9 * Math.sqrt(3) * 1.8;
+  const experiments = {
+    scar: {
+      pitches: [48, 52, 55, 57, 60, 62, 64, 67, 69, 72],
+      // Fold the path to fit the board. Only consecutive sites are linked.
+      points: [[10, 16], [30, 16], [50, 16], [70, 16], [88, 33],
+        [88, 67], [70, 84], [50, 84], [30, 84], [10, 84]],
+      initial: '1010101010',
+    },
+    superatoms: {
+      pitches: [48, 55, 59, 64, 67, 71],
+      points: [[28, 14], [63, 14], [81, 14],
+        [50, 70 - 2 * trimerHeight / 3], [41, 70 + trimerHeight / 3], [59, 70 + trimerHeight / 3]],
+      initial: '000000',
+      tailStrength: 200,
+    },
+  };
   const demoNotes = [[48, 60, 64], [55, 60, 64, 67], [55, 62, 67, 71], [55, 60, 64, 69], [48, 60, 67], [55, 64, 67, 71], [48, 60, 64, 69], [55, 62, 67, 71]]
     .flatMap((chord, beat) => chord.map(pitch => ({ pitch, velocity: pitch < 60 ? 72 : 95, start: beat * 480, end: (beat + 1) * 480 })));
   const demo = { division: 480, tracks: [{ name: 'Demo phrase', notes: demoNotes, end: 3840 }], tempos: [{ tick: 0, tempo: 430000 }] };
@@ -18,6 +38,8 @@
   let song = demo;
   let phrase;
   let demoSetup = freshSetup();
+  let midiSetup = demoSetup;
+  const autonomousSetup = { positions: new Map(), added: new Set(autonomousPitches), removed: new Set() };
   let setup = demoSetup;
   let selected;
   let atoms = [];
@@ -33,6 +55,7 @@
   let previewSeed = 0;
   let previewInitialMask = 0;
   let previewInitialStates = null;
+  let autonomousInitialMask = 0;
 
   function parseMidi(buffer) {
     const view = new DataView(buffer);
@@ -211,6 +234,21 @@
     return { pitches, pitchIndexes, overflow, slots, seconds, number, endingDuration };
   }
 
+  function makeAutonomousSequence() {
+    const pitches = [...autonomousSetup.added].sort((a, b) => a - b);
+    const pitchIndexes = new Map(pitches.map((pitch, index) => [pitch, index]));
+    const slots = Array.from({ length: samplesPerCycle + 1 }, (_, index) => {
+      const time = index * sampleSeconds;
+      // The last slot only supplies the state at the start of the next cycle.
+      const voices = index === samplesPerCycle ? [] : pitches.map(pitch => ({
+        pitch, velocity: 84, time, duration: sampleSeconds,
+      }));
+      return { time, voices };
+    });
+    const times = slots.map((_, index) => index / samplesPerCycle);
+    return { pitches, pitchIndexes, slots, times, seconds: samplesPerCycle * sampleSeconds, number: 1, endingDuration: 0 };
+  }
+
   function placePitches(pitches) {
     const primary = gridPoints(pitches.length);
     const candidates = [...gridPoints(maxAtoms)];
@@ -264,10 +302,74 @@
     previewSeed = take.sampleSeed;
     previewInitialMask = initialMask;
     previewInitialStates = initialStates;
-    ui['pass-status'].hidden = false;
+    ui['pass-status'].hidden = take.autonomous;
     ui['pass-status'].textContent = `Pass ${take.pass} · ${take.chain ? (take.pass > 1 ? 'quantum state carried' : 'quantum chain')
       : take.carry && take.pass > 1 ? 'carried ending' : 'fresh outcomes'}`;
-    quantumView.beginPass({ number: take.pass, initialMask, carry: take.carry, chain: take.chain, total: phrase.slots.length });
+    quantumView.beginPass({ number: take.pass, initialMask, carry: take.carry, chain: take.chain,
+      autonomous: take.autonomous, total: phrase.slots.length - Number(take.autonomous) });
+  }
+
+  const isAutonomous = () => ui.autonomous.checked;
+
+  function reflectPlayback() {
+    const autonomous = isAutonomous();
+    ui['autonomous-controls'].hidden = !autonomous;
+    for (const key of ['midi-panel', 'loop-toggle', 'demo', 'phase-controls', 'flip-value', 'flip-help', 'timeline', 'timeline-labels',
+      'readout-controls', 'dephase-control', 'ending-panel', 'live', 'flip-now']) ui[key].hidden = autonomous;
+    reflectMeasurementControls();
+    ui['transport-heading'].textContent = autonomous ? 'Playback' : 'Phase flip';
+    ui.play.textContent = autonomous ? 'Play' : 'Play phrase';
+    ui['autonomous-error'].textContent = '';
+    ui['autonomous-error'].hidden = true;
+    reflectMusicalControls();
+  }
+
+  function loadExperiment() {
+    const picker = ui.experiment;
+    if (!isAutonomous() || !Object.hasOwn(experiments, picker.value)) return;
+    const { pitches, points, initial, tailStrength = 100 } = experiments[picker.value];
+    stop();
+    autonomousSetup.added = new Set(pitches);
+    autonomousSetup.positions = new Map(pitches.map((pitch, i) => {
+      const [x, y] = points[i];
+      return [pitch, { x, y }];
+    }));
+    selected = undefined;
+    ui.evolution.value = 'resonant';
+    ui['tail-strength'].value = tailStrength;
+    ui['evolution-duration'].value = 24;
+    ui['initial-configuration'].value = initial;
+    picker.value = '';
+    reflectEvolution();
+    showPhrase();
+    save();
+  }
+
+  function validateAutonomous() {
+    if (!isAutonomous()) return;
+    const field = ui['initial-configuration'];
+    const input = field.value.trim();
+    const duration = Number(ui['evolution-duration'].value);
+    let error = '';
+    let mask = 0;
+    if (input && (!/^[01]+$/.test(input) || input.length !== phrase.pitches.length)) {
+      error = `Enter ${phrase.pitches.length} zeros or ones, in ascending pitch order.`;
+    } else {
+      for (let site = 0; site < input.length; site++) if (input[site] === '1') mask |= 1 << site;
+      if (physics.bonds.some(([left, right]) => (mask & (1 << left)) && (mask & (1 << right)))) {
+        error = 'Linked atoms cannot both start excited.';
+      }
+    }
+    field.setAttribute('aria-invalid', String(!!error));
+    const invalidDuration = !Number.isFinite(duration) || duration < 1 || duration > 48;
+    ui['evolution-duration'].setAttribute('aria-invalid', String(invalidDuration));
+    if (invalidDuration) {
+      error ||= 'Choose an evolution duration from 1 to 48.';
+    }
+    autonomousInitialMask = error ? 0 : mask;
+    ui['autonomous-error'].textContent = error;
+    ui['autonomous-error'].hidden = !error;
+    ui.play.disabled = !!error || !physics.components || !phrase.pitches.length;
   }
 
   const selectedFlip = () => Number(ui.flip.value) / 1000;
@@ -280,7 +382,7 @@
 
   function reflectMusicalControls() {
     ui['tempo-value'].textContent = `${selectedTempo()}×`;
-    ui.tempo.setAttribute('aria-valuetext', `${selectedTempo()} times the original MIDI tempo`);
+    ui.tempo.setAttribute('aria-valuetext', `${selectedTempo()} times the ${isAutonomous() ? 'base sample rate' : 'original MIDI tempo'}`);
     ui['gate-value'].textContent = `${ui.gate.value}%`;
     ui['release-value'].textContent = `${ui.release.value} ms`;
     ui['volume-value'].textContent = Number(ui.volume.value) === 0 ? 'Muted' : `${ui.volume.value}%`;
@@ -330,7 +432,7 @@
         weakPreview.flipPoint === flipPoint && weakPreview.strength === strength &&
         weakPreview.sampleSeed === sampleSeed && weakPreview.initialMask === initialMask &&
         weakPreview.initialStates === initialStates && weakPreview.measureEnding === measureEnding) return weakPreview.result;
-    const result = weakReadouts(physics.components, phrase.slots.map(slot => slot.time / phrase.seconds), {
+    const result = weakReadouts(physics.components, phrase.times ?? phrase.slots.map(slot => slot.time / phrase.seconds), {
       flipPoint,
       strength,
       initialMask,
@@ -352,7 +454,7 @@
   function reflectMeasurementControls() {
     const weak = selectedStrength() !== null;
     const chain = ui['measurement-mode'].value === 'chain';
-    ui['strength-controls'].hidden = !weak;
+    ui['strength-controls'].hidden = isAutonomous() || !weak;
     ui.carry.parentElement.hidden = chain;
     ui['chain-help'].hidden = !chain;
     ui.dephase.parentElement.hidden = weak;
@@ -375,6 +477,7 @@
   function drawEnding(flipPoint = selectedFlip(), dephased = ui.dephase.checked, strength = selectedStrength(),
       sampleSeed = previewSeed, initialMask = previewInitialMask, initialStates = previewInitialStates,
       measureEnding = ui['measurement-mode'].value !== 'chain') {
+    if (isAutonomous()) return;
     markPhase(flipPoint);
     if (!phrase.pitches.length || !physics.components) {
       ui.ending.textContent = phrase.pitches.length ? 'Ending unavailable for this layout' : 'No active notes in this phrase';
@@ -410,7 +513,9 @@
     // Tail energies depend on the actual distances, even while blockade edges
     // remain unchanged. Include coordinates and strength in cache invalidation.
     const geometry = longRange ? `:${selectedTailStrength()}:${points.map(point => `${point.x},${point.y}`).join(';')}` : '';
-    const graphKey = `${evolution}:${graph.blocked.join(',')}${geometry}`;
+    const duration = Number(ui['evolution-duration'].value);
+    const omegaT = isAutonomous() && duration >= 1 && duration <= 48 ? duration : undefined;
+    const graphKey = `${evolution}:${graph.blocked.join(',')}${geometry}:${omegaT}`;
     atoms.forEach((atom, index) => {
       const { x, y } = points[index];
       atom.style.left = `${x}%`;
@@ -427,12 +532,15 @@
       const right = points[b];
       return `<line x1="${left.x}" y1="${left.y}" x2="${right.x}" y2="${right.y}" vector-effect="non-scaling-stroke"></line>`;
     }).join('');
-    if (physics?.key === graphKey) return;
+    if (physics?.key === graphKey) {
+      validateAutonomous();
+      return;
+    }
     previewInitialMask = 0;
     previewInitialStates = null;
     ui['pass-status'].hidden = true;
-    physics = { key: graphKey, components: buildPhysics(graph.blocked, evolution, { positions: points, tailStrength: selectedTailStrength() }) };
-    quantumView.reset(phrase.pitches, ui['measurement-mode'].value === 'chain');
+    physics = { key: graphKey, bonds: activeBonds,
+      components: buildPhysics(graph.blocked, evolution, { positions: points, tailStrength: selectedTailStrength(), omegaT }) };
     const pairs = activeBonds.map(([a, b]) => `${noteName(phrase.pitches[a])} with ${noteName(phrase.pitches[b])}`);
     const total = pairs.length;
     ui.bonds.textContent = !evolutions[evolution].blockade ? 'Blockade off · atoms evolve independently'
@@ -445,6 +553,8 @@
     ui['layout-status'].textContent = !limited ? '' : longRange
       ? 'Long-range interactions couple the whole array. This layout exceeds 8,192 allowed configurations. Remove atoms, move more into blockade range, or set tail strength to zero.'
       : 'Too many configurations in one linked group. Split the group or move more atoms into blockade range to play this layout.';
+    validateAutonomous();
+    quantumView.reset(phrase.pitches, isAutonomous() || ui['measurement-mode'].value === 'chain', autonomousInitialMask, isAutonomous());
     drawEnding();
   }
 
@@ -517,13 +627,14 @@
 
   function showPhrase() {
     stop();
+    setup = isAutonomous() ? autonomousSetup : midiSetup;
     const track = song.tracks[Number(ui.track.value) || 0];
     const count = Math.ceil(track.end / (song.division * phraseBeats));
     const number = clamp(Math.trunc(Number(ui.phrase.value)) || 1, 1, count);
     ui.phrase.max = count;
     ui.phrase.value = number;
     ui['phrase-label'].textContent = `Phrase (${count} total)`;
-    phrase = makePhrase(song, track, number, setup);
+    phrase = isAutonomous() ? makeAutonomousSequence() : makePhrase(song, track, number, setup);
     placePitches(phrase.pitches);
     for (const atom of atoms) atom.remove();
     atoms = phrase.pitches.map(makeAtom);
@@ -553,7 +664,7 @@
   function setSong(target) {
     stop();
     song = target;
-    setup = target === demo ? demoSetup : freshSetup();
+    midiSetup = target === demo ? demoSetup : freshSetup();
     selected = undefined;
     ui.track.replaceChildren(...song.tracks.map((track, index) => new Option(track.name, index)));
     ui.track.parentElement.hidden = song === demo || song.tracks.length === 1;
@@ -566,6 +677,14 @@
   function restore() {
     try {
       const saved = JSON.parse(localStorage.getItem('rydberg-sequencer-v1'));
+      ui.autonomous.checked = saved?.autonomous === true;
+      if (Number.isFinite(saved?.omegaT) && saved.omegaT >= 1 && saved.omegaT <= 48) {
+        ui['evolution-duration'].value = saved.omegaT;
+      }
+      if (typeof saved?.initialConfiguration === 'string') ui['initial-configuration'].value = saved.initialConfiguration;
+      if (Array.isArray(saved?.autonomousPitches)) {
+        autonomousSetup.added = new Set(saved.autonomousPitches.filter(isPitch).slice(0, maxAtoms));
+      }
       if (Number.isFinite(saved?.flip)) ui.flip.value = clamp(saved.flip, 0, 1000);
       ui.dephase.checked = saved?.dephase === true;
       ui.carry.checked = saved?.carry !== false;
@@ -585,18 +704,26 @@
           demoSetup.positions.set(+key, { x: clamp(point.x, 8, 92), y: clamp(point.y, 11, 89) });
         }
       }
+      for (const [key, point] of Object.entries(saved?.autonomousPositions || {})) {
+        if (autonomousSetup.added.has(+key) && Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
+          autonomousSetup.positions.set(+key, { x: clamp(point.x, 8, 92), y: clamp(point.y, 11, 89) });
+        }
+      }
     } catch {
       // The sequencer is also usable in browsers with storage disabled.
     }
     reflectEvolution();
-    reflectMeasurementControls();
-    reflectMusicalControls();
+    reflectPlayback();
     setSong(demo);
   }
 
   function save() {
     try {
       localStorage.setItem('rydberg-sequencer-v1', JSON.stringify({
+        autonomous: isAutonomous(), omegaT: Number(ui['evolution-duration'].value),
+        initialConfiguration: ui['initial-configuration'].value,
+        autonomousPitches: [...autonomousSetup.added],
+        autonomousPositions: Object.fromEntries(autonomousSetup.positions),
         flip: Number(ui.flip.value), dephase: ui.dephase.checked, loop: ui.loop.checked,
         carry: ui.carry.checked,
         measurementMode: ui['measurement-mode'].value, strength: Number(ui.strength.value),
@@ -651,13 +778,14 @@
     clearInterval(ended.timer);
     cancelAnimationFrame(ended.frame);
     ended.output?.disconnect();
-    ui.play.textContent = 'Play phrase';
+    ui.play.textContent = isAutonomous() ? 'Play' : 'Play phrase';
     ui.live.textContent = 'Play live';
     ui['flip-now'].disabled = true;
+    ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = false;
     ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = false;
     clearSound();
     quantumView.stop();
-    if (phrase && physics) {
+    if (!ended.autonomous && phrase && physics) {
       drawTakeEnding(ended, complete ? ended.flipPoint : selectedFlip());
     }
   }
@@ -692,7 +820,7 @@
     const position = sourceAt(take, now);
     // Keep the initial audio lead-in fixed, even if the slider is moved before
     // the first readout. After that, anchor the new rate at the current position.
-    if (position >= 0) {
+    if (position >= 0 || take.pass > 1 && take.autonomous) {
       take.anchorSource = position;
       take.anchorAudio = now;
     }
@@ -714,7 +842,8 @@
   }
 
   function showQuantumState(take, now) {
-    const index = phrase.slots.findLastIndex(slot => slot.time <= sourceAt(take, now));
+    const index = Math.min(take.autonomous ? samplesPerCycle - 1 : Infinity,
+      phrase.slots.findLastIndex(slot => slot.time <= sourceAt(take, now)));
     if (index < 0) return;
     let frame;
     if (take.strength !== null) frame = trajectoryForTake(take).frames[index];
@@ -734,20 +863,24 @@
     showQuantumState(take, now);
     now = audio.currentTime;
     const endOfPass = audioAt(take, take.duration);
-    if (now >= endOfPass) {
-      if (!ui.loop.checked) {
+    if (now >= endOfPass || take.autonomous && take.next >= samplesPerCycle && endOfPass <= now + .065) {
+      if (!take.autonomous && !ui.loop.checked) {
         const soundEnd = take.scheduled.reduce((end, slot) => Math.max(end, slot.end), endOfPass);
         if (now >= soundEnd) stop(true);
         return;
       }
       const previous = take.chain || take.carry ? trajectoryForTake(take) : null;
       const measuredEnding = take.carry ? previous.masks.at(-1) : 0;
-      const quantumEnding = take.chain ? previous.finalStates : null;
       // Keep the repeat on the audio clock even when a timer runs late.
       const cycles = Math.max(1, Math.floor(sourceAt(take, now) / take.duration));
+      let quantumEnding = take.chain ? previous.finalStates : null;
+      if (take.autonomous && cycles > 1) {
+        // Silent missed cycles still evolve for the full elapsed physical time.
+        quantumEnding = physics.components.map(({ model }, i) => model.advance(quantumEnding[i], cycles - 1));
+      }
       take.anchorSource -= cycles * take.duration;
       take.next = 0;
-      take.pass++;
+      take.pass += take.autonomous ? cycles : 1;
       preparePass(take, measuredEnding, quantumEnding);
       if (take.live) {
         take.flipPoint = null;
@@ -764,10 +897,12 @@
       return false;
     });
     const slots = phrase.slots;
-    while (take.next < slots.length && audioAt(take, slots[take.next].time) <= now + .065) {
+    const limit = take.autonomous ? samplesPerCycle : slots.length;
+    while (take.next < limit && audioAt(take, slots[take.next].time) <= now + .065) {
       const index = take.next++;
       const slot = slots[index];
       const time = audioAt(take, slot.time);
+      if (take.autonomous && time < now - .045) continue;
       const mask = take.strength === null
         ? arrayReadout(slot.time / phrase.seconds, take.flipPoint, take.dephased, index, take.sampleSeed)
         : trajectoryForTake(take).masks[index];
@@ -794,16 +929,19 @@
   }
 
   async function play(live) {
+    const autonomous = isAutonomous();
+    if (autonomous && live) return;
     const wasPlaying = run?.live === live;
     stop();
-    if (wasPlaying || !phrase.pitches.length || !physics.components) return;
+    if (wasPlaying || ui.play.disabled || !phrase.pitches.length || !physics.components) return;
     const take = {
       live,
-      flipPoint: live ? null : selectedFlip(),
+      autonomous,
+      flipPoint: autonomous || live ? null : selectedFlip(),
       dephased: ui.dephase.checked,
-      strength: selectedStrength(),
-      chain: ui['measurement-mode'].value === 'chain',
-      carry: ui['measurement-mode'].value === 'weak' && ui.carry.checked,
+      strength: autonomous ? 0 : selectedStrength(),
+      chain: autonomous || ui['measurement-mode'].value === 'chain',
+      carry: !autonomous && ui['measurement-mode'].value === 'weak' && ui.carry.checked,
       initialMask: 0,
       initialStates: null,
       pass: 1,
@@ -827,7 +965,9 @@
       ui[live ? 'live' : 'play'].textContent = 'Stop';
       ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = true;
       ui['flip-now'].disabled = !live;
-      preparePass(take, 0);
+      ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = true;
+      preparePass(take, autonomous ? autonomousInitialMask : 0);
+      if (autonomous) trajectoryForTake(take);
       drawTakeEnding(take);
       take.anchorAudio = audio.currentTime + .12;
       schedule(take);
@@ -894,6 +1034,7 @@
     if (!isPitch(pitch) || phrase.pitches.length >= maxAtoms || phrase.pitchIndexes.has(pitch)) return;
     setup.removed.delete(pitch);
     setup.added.add(pitch);
+    if (isAutonomous()) ui['initial-configuration'].value = '';
     selected = pitch;
     showPhrase();
     save();
@@ -902,6 +1043,10 @@
     if (selected === undefined) return;
     setup.added.delete(selected);
     setup.removed.add(selected);
+    if (isAutonomous()) {
+      setup.positions.delete(selected);
+      ui['initial-configuration'].value = '';
+    }
     selected = undefined;
     showPhrase();
     ui.pitch.focus();
@@ -915,6 +1060,24 @@
   ui.carry.addEventListener('change', save);
   ui.dephase.addEventListener('change', () => { drawEnding(); save(); });
   ui.evolution.addEventListener('change', () => { stop(); reflectEvolution(); drawBoard(); save(); });
+  ui.autonomous.addEventListener('change', () => {
+    stop();
+    if (isAutonomous()) {
+      fileRequest++;
+      ui.file.value = '';
+    }
+    reflectPlayback();
+    showPhrase();
+    save();
+  });
+  ui.experiment.addEventListener('change', loadExperiment);
+  ui['evolution-duration'].addEventListener('input', validateAutonomous);
+  ui['evolution-duration'].addEventListener('change', () => { stop(); drawBoard(); save(); });
+  ui['initial-configuration'].addEventListener('input', () => {
+    validateAutonomous();
+    quantumView.reset(phrase.pitches, true, autonomousInitialMask, true);
+  });
+  ui['initial-configuration'].addEventListener('change', () => { validateAutonomous(); save(); });
   ui['tail-strength'].addEventListener('input', () => { reflectEvolution(); drawBoard(); });
   ui['tail-strength'].addEventListener('change', save);
   ui['measurement-mode'].addEventListener('change', () => {

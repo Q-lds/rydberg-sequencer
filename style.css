@@ -110,7 +110,7 @@ p { line-height: 1.45; }
 .file-fields:not(:has(> :not([hidden]))) { display: none; }
 .file-fields label { min-width: 0; flex: 1 1 7.5rem; display: grid; gap: .3rem; font-size: .875rem; }
 .file-control { display: grid; gap: .3rem; font-size: .875rem; }
-button, select, input[type="number"], input[type="file"] {
+button, select, input[type="number"], input[type="text"], input[type="file"] {
   min-height: 42px;
   min-width: 0;
   border: 1px solid #465174;

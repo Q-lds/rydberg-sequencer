@@ -4,6 +4,38 @@ A browser sequencer with five selectable Hamiltonians. Open `index.html` in a
 browser to arrange atoms, load MIDI, and compare coherent echoes with dephasing
 and weak measurement trajectories.
 
+To hear the Hamiltonian on its own, enable **Evolution → Autonomous playback**
+and press **Play**. Every sample draws one joint configuration from the Born
+distribution. Every excited atom plays its assigned pitch, and the all-off
+configuration is a rest. Assign pitches and move atoms on the board to change the
+register. The initial configuration takes one bit per atom in ascending pitch
+order. Leave it blank to begin with all atoms off. Adding or removing an atom
+clears the initial configuration so its bits cannot silently change meaning.
+
+**Evolution duration (ΩT)** sets the physical step to ΩT/32, which defaults to
+0.75. Samples occur every 160 ms at 1× playback speed. Tempo changes this
+audio interval while preserving the physical step. The display counts samples
+continuously, and the full simulated state evolves through every internal
+32-sample boundary. There is no MIDI mask, phase flip, probe or special ending
+in this mode. Each new Play starts from the chosen initial configuration.
+
+**Load experiment** configures the board and starting state for two simulations:
+
+- **Many-body scar** uses ten sites in an open PXP chain, starting from
+  `1010101010`. The path is folded on the board so that only consecutive sites
+  block each other. The original configuration returns with probability about
+  0.7688 at Ωt = 9.4. This is a point on the simulated trajectory. The audible
+  clock continues to sample at regular intervals whether or not a revival occurs.
+- **Superatoms** uses a singleton, a fully blockaded dimer, and a fully blockaded
+  equilateral trimer. All start in the ground state. Under Resonant blockade
+  the clusters evolve separately at Ω, √2 Ω, and √3 Ω, and their joint vacuum
+  probability is the product of their individual vacuum probabilities. Choose
+  **Blockade + long-range tails** to couple the clusters without moving them.
+  The preset sets tail strength to 2 × Ω/2 for this comparison.
+
+Both experiments use ideal blockade. The tails act within the allowed
+configuration space, so the results describe the projected simulator.
+
 Use **Evolution → Hamiltonian** to select resonant blockade, uniform detuning,
 alternating detuning by pitch order, or independent atoms with blockade off.
 Detuned choices use `Delta=Omega/2`. Phase flips reverse the drive while leaving
@@ -21,7 +53,7 @@ drive exactly undoes itself, so an all-off start keeps returning to rest.
 In **Weak measurement**, **Carry measured ending into next loop** remains on by
 default: a full ending measurement selects a definite configuration for the next
 pass. Uncheck it to start each pass all off. **Fresh shots** prepares all off at
-each readout, with new samples each pass. Every new manual Play starts all off.
+each readout, with new samples each pass. In MIDI mode, each new manual Play starts all off.
 The drive/flip timing restarts each pass; the quantum state is held unchanged
 during the fixed ending-readout interval. This is a classical simulation of a
 quantum model, with noncollapsing sound samples as a sonification convention.

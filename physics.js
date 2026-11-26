@@ -61,7 +61,7 @@
     return pairs;
   }
 
-  function buildComponent(blocked, scale, detunings, pairs = []) {
+  function buildComponent(blocked, scale, detunings, pairs = [], explicitDuration = false) {
     const count = blocked.length;
     const states = [];
     function enumerate(available, state) {
@@ -83,6 +83,7 @@
     const expansions = new Map();
     const orderLimit = 56 + 2 * Math.max(0, count - 12);
     function probabilities(start, time) {
+      if (explicitDuration) return populations(advance(initial(start), time));
       const index = indexes.get(start);
       let terms = expansions.get(index);
       if (!terms) {
@@ -123,14 +124,10 @@
       return sign;
     });
 
-    function advance(state, duration, driveSign = 1) {
-      duration *= driveSign;
-      if (duration === 0) return state;
+    function advanceStep(state, area, bound) {
       const result = state.slice();
       let term = state.slice();
       let next = new Float64Array(state.length);
-      const area = scale * duration;
-      const bound = Math.abs(area) * count;
       for (let order = 1; order <= orderLimit; order++) {
         let largest = 0;
         const factor = area / order;
@@ -146,6 +143,16 @@
         [term, next] = [next, term];
       }
       return result;
+    }
+
+    const maxDegree = Math.max(...flips.map(neighbors => neighbors.length));
+    function advance(state, duration, driveSign = 1) {
+      const area = scale * duration * driveSign;
+      if (area === 0) return state;
+      const bound = Math.abs(area) * maxDegree;
+      const steps = explicitDuration ? Math.max(1, Math.ceil(bound / 2)) : 1;
+      for (let part = 0; part < steps; part++) state = advanceStep(state, area / steps, bound / steps);
+      return state;
     }
 
     function initial(start = 0) {
@@ -226,12 +233,15 @@
     return { states, probabilities, advance, initial, populations, echo, reversible: false };
   }
 
-  function buildPhysics(blocked, evolution = 'resonant', { positions, tailStrength = 1 } = {}) {
+  function buildPhysics(blocked, evolution = 'resonant', { positions, tailStrength = 1, omegaT } = {}) {
     if (!Object.hasOwn(evolutions, evolution)) throw new RangeError(`Unknown evolution: ${evolution}`);
     if (!evolutions[evolution].blockade) blocked = blocked.map(() => 0);
     // Disconnected groups evolve independently under the same global drive.
     // u = t/T and scale = gamma = Omega*T/2 for H/hbar = (Omega/2)*A.
-    const scale = 3.84 / Math.sqrt(Math.max(4, blocked.length));
+    if (omegaT !== undefined && (!Number.isFinite(omegaT) || omegaT <= 0)) {
+      throw new RangeError('Evolution duration ΩT must be positive and finite.');
+    }
+    const scale = omegaT === undefined ? 3.84 / Math.sqrt(Math.max(4, blocked.length)) : omegaT / 2;
     if (evolution === 'long-range') {
       const pairs = interactionPairs(positions, tailStrength);
       if (positions.length !== blocked.length || blockade(positions).blocked.some((mask, i) => mask !== blocked[i])) {
@@ -262,7 +272,7 @@
       // Use the original register index for alternating detuning, even after
       // connected-component traversal has reordered the local atom indices.
       const detunings = group.map(site => evolution === 'detuned' ? 1 : evolution === 'staggered' ? (site % 2 ? -1 : 1) : 0);
-      const model = buildComponent(local, scale, detunings);
+      const model = buildComponent(local, scale, detunings, [], omegaT !== undefined);
       if (!model) return null;
       components.push({ sites: group, model });
     }
@@ -270,11 +280,15 @@
   }
 
   function sample(model, distribution, draw) {
+    // Account for roundoff in the norm without selecting a zero-weight state.
+    draw *= distribution.reduce((sum, value) => sum + value, 0);
+    let last;
     for (let index = 0; index < distribution.length; index++) {
+      if (distribution[index] > 0) last = model.states[index];
       draw -= distribution[index];
       if (draw < 0) return model.states[index];
     }
-    return model.states.at(-1);
+    return last;
   }
 
   function readout(model, time, flipPoint, dephased, draw, collapseDraw) {

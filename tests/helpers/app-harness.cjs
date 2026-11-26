@@ -128,7 +128,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   const trajectories = [];
   const build = sandbox.RydbergPhysics.buildPhysics;
   sandbox.RydbergPhysics.buildPhysics = (blocked, evolution, options) => {
-    builds.push({ blocked: [...blocked], evolution, tailStrength: options?.tailStrength,
+    builds.push({ blocked: [...blocked], evolution, tailStrength: options?.tailStrength, omegaT: options?.omegaT,
       positions: options?.positions ? Array.from(options.positions, point => ({ x: point.x, y: point.y })) : undefined });
     return build(blocked, evolution, options);
   };
@@ -154,7 +154,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
         return draw;
       },
     });
-    trajectories.push({ initialMask: options.initialMask, initialStates: options.initialStates,
+    trajectories.push({ initialMask: options.initialMask, initialStates: options.initialStates, times: Array.from(times),
       measureEnding: options.measureEnding, finalStates: result.finalStates,
       flipPoint: options.flipPoint, strength: options.strength,
       probes, chords, masks: Array.from(result.masks), rest: result.rest, frames: result.frames });

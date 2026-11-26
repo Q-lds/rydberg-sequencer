@@ -18,10 +18,12 @@
       : 'Coherent evolution';
 
     function render(frame, index, record) {
-      ui['state-status'].textContent = record.number
+      ui['state-status'].textContent = record.autonomous && record.number
+        ? `${stopped ? 'Last played · ' : ''}Sample ${(record.number - 1) * record.total + index + 1}`
+        : record.number
         ? `${stopped ? 'Last played · ' : ''}Pass ${record.number} · readout ${index + 1}/${record.total} · ${eventName(frame)}`
         : 'Ready · press Play to watch the state';
-      ui['state-kind'].textContent = eventName(frame);
+      ui['state-kind'].textContent = record.autonomous && record.number > 1 ? 'Coherent evolution' : eventName(frame);
       ui['state-bars'].innerHTML = pitches.map((pitch, site) => {
         const before = frame.before.probabilities[site] || 0;
         const after = frame.after.probabilities[site] || 0;
@@ -54,7 +56,9 @@
       ui['state-rest'].textContent = `Rest probability · ${percent(frame.before.rest)} → ${percent(frame.after.rest)}`;
       ui['state-sample'].textContent = `${frame.kind === 'measurement' || frame.kind === 'fresh-readout' ? 'Measured'
         : frame.kind === 'boundary' ? 'Sound sample' : 'Chord sample'} · ${label(frame.mask)}`;
-      ui['state-explanation'].textContent = frame.kind === 'fresh-readout'
+      ui['state-explanation'].textContent = record.autonomous
+        ? 'Every chord is drawn from the joint configuration probabilities. Sound sampling leaves the state intact.'
+        : frame.kind === 'fresh-readout'
         ? `This shot resets before the next readout.${frame.dephasedMask !== null ? ` Dephasing at the flip selected ${label(frame.dephasedMask)} before further evolution.` : ''}`
         : frame.kind === 'boundary'
           ? `Sound sampled ${label(frame.mask)} (${percent(frame.sampleProbability)}) without measuring the state. If looping, all amplitudes and phases continue into the next pass.`
@@ -66,7 +70,7 @@
               ? 'The full quantum state continues from the previous pass. The boundary did not measure or reset it.'
               : 'The starting configuration is definite. The drive now builds a superposition.'
               : 'No intermediate probe at zero strength. Evolution changes the state; the chord sample adds no collapse.';
-      ui['state-carry'].textContent = record.chain
+      ui['state-carry'].textContent = record.autonomous ? '' : record.chain
         ? record.number > 1 ? `Pass ${record.number - 1} quantum state → pass ${record.number} · no boundary collapse`
           : 'Quantum chain starts all atoms off · amplitudes and phases persist between passes'
         : record.number > 1
@@ -84,23 +88,23 @@
         `<div class="loop-state-card"><strong>Pass ${item.number}</strong><span>Started · ${item.chain ? (item.startRest === null ? 'quantum state' : `P(rest) ${percent(item.startRest)}`) : escape(label(item.initialMask))}</span><span>${item.chain ? 'Sound sample' : 'Measured'} · ${escape(label(item.endingMask))}</span><small>${item.chain ? 'Wavefunction continues' : item.carry ? 'Carries into next loop' : 'Resets next loop'}</small></div>`).join('');
     }
 
-    function reset(nextPitches, chain = false) {
+    function reset(nextPitches, chain = false, initialMask = 0, autonomous = false) {
       pitches = [...nextPitches];
       current = null;
       records = [];
       stopped = false;
       ui['state-hold'].checked = false;
-      const state = basisSummary(0, pitches.length);
-      render({ kind: 'initial', mask: 0, outcomes: [], before: state, after: state }, 0,
-        { number: 0, initialMask: 0, events: [], carry: true, chain });
+      const state = basisSummary(initialMask, pitches.length);
+      render({ kind: 'initial', mask: initialMask, outcomes: [], before: state, after: state }, 0,
+        { number: 0, initialMask, events: [], carry: true, chain, autonomous });
     }
 
-    function beginPass({ number, initialMask, carry, chain, total }) {
+    function beginPass({ number, initialMask, carry, chain, total, autonomous = false }) {
       if (number === 1) {
         records = [];
         ui['state-hold'].checked = false;
       }
-      current = { number, initialMask, carry, chain, total, index: -1, events: [], endingMask: null, startRest: null, latest: null };
+      current = { number, initialMask, carry, chain, total, autonomous, index: -1, events: [], endingMask: null, startRest: null, latest: null };
       records.push(current);
       records = records.slice(-3);
       stopped = false;

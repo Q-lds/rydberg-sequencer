@@ -21,7 +21,7 @@
       </div>
       <div class="header-controls">
         <span data-ui="pass-status" class="subtle" aria-live="polite" hidden></span>
-        <label class="loop-toggle">
+        <label class="loop-toggle" data-ui="loop-toggle">
           <input data-ui="loop" type="checkbox" checked>
           <span>Loop phrase</span>
           <span class="loop-state" aria-hidden="true"></span>
@@ -77,7 +77,7 @@
           <p id="music-help" class="subtle">Gate sets note length: below 100% is shorter; above 100% overlaps. Release adds a fading tail. Changes apply to upcoming notes.</p>
         </section>
 
-        <section class="panel controls library-panel" aria-labelledby="midi-heading">
+        <section class="panel controls library-panel" data-ui="midi-panel" aria-labelledby="midi-heading">
           <div class="section-heading">
             <h2 id="midi-heading">MIDI playground</h2>
             <span class="subtle">5 original clips</span>
@@ -106,13 +106,31 @@
               <input data-ui="phrase" type="number" aria-label="Phrase number" min="1" step="1" value="1">
             </label>
           </div>
-          <p data-ui="error" class="error" role="alert" hidden></p>
         </section>
+        <p data-ui="error" class="error" role="alert" hidden></p>
       </div>
 
       <div class="right-rail">
         <section class="panel controls" aria-labelledby="evolution-heading">
           <h2 id="evolution-heading">Evolution</h2>
+          <label class="check"><input data-ui="autonomous" type="checkbox"> Autonomous playback</label>
+          <div data-ui="autonomous-controls" class="strength-controls" hidden>
+            <label class="evolution-control">Load experiment
+              <select data-ui="experiment">
+                <option value="">Choose a preset…</option>
+                <option value="scar">Many-body scar · 10 atoms</option>
+                <option value="superatoms">Superatoms · 1 + 2 + 3 atoms</option>
+              </select>
+            </label>
+            <label class="evolution-control">Evolution duration (ΩT)
+              <input data-ui="evolution-duration" type="number" min="1" max="48" step="any" value="24" aria-describedby="autonomous-help">
+            </label>
+            <label class="evolution-control">Initial configuration
+              <input data-ui="initial-configuration" type="text" inputmode="numeric" maxlength="24" placeholder="All atoms off" aria-describedby="autonomous-help autonomous-error">
+            </label>
+            <p id="autonomous-help" class="subtle">Enter one bit per atom, lowest pitch first. The clock samples every ΩT / 32. Sound samples leave the state intact.</p>
+            <p id="autonomous-error" data-ui="autonomous-error" class="error" role="alert" hidden></p>
+          </div>
           <label class="evolution-control" for="rydberg-evolution">Hamiltonian
             <select id="rydberg-evolution" data-ui="evolution" aria-describedby="evolution-help">
               <option value="resonant">Resonant blockade</option>
@@ -135,15 +153,17 @@
 
         <section class="panel controls transport-panel" aria-labelledby="phase-heading">
           <div class="section-heading">
-            <h2 id="phase-heading">Phase flip</h2>
+            <h2 id="phase-heading" data-ui="transport-heading">Phase flip</h2>
             <output data-ui="flip-value" for="rydberg-flip-point"></output>
           </div>
-          <label for="rydberg-flip-point" class="sr-only">Phase flip timing</label>
-          <input id="rydberg-flip-point" data-ui="flip" type="range" min="0" max="1000" step="1" value="500">
+          <div data-ui="phase-controls" style="display: contents">
+            <label for="rydberg-flip-point" class="sr-only">Phase flip timing</label>
+            <input id="rydberg-flip-point" data-ui="flip" type="range" min="0" max="1000" step="1" value="500">
+          </div>
           <div class="timeline" data-ui="timeline" aria-hidden="true"></div>
-          <div class="timeline-labels subtle"><span>Start</span><span>Ending readout</span></div>
+          <div class="timeline-labels subtle" data-ui="timeline-labels"><span>Start</span><span>Ending readout</span></div>
           <p data-ui="flip-help" class="subtle"></p>
-          <label class="measurement-mode">Readout mode
+          <label class="measurement-mode" data-ui="readout-controls">Readout mode
             <select data-ui="measurement-mode">
               <option value="chain">Quantum chain</option>
               <option value="fresh">Fresh shots</option>
@@ -168,11 +188,11 @@
             <button data-ui="live" type="button">Play live</button>
             <button data-ui="flip-now" class="flip-action" type="button" disabled>Flip now</button>
           </div>
-          <label class="check">
+          <label class="check" data-ui="dephase-control">
             <input data-ui="dephase" type="checkbox">
             Dephase at flip
           </label>
-          <div class="ending" aria-live="polite">
+          <div class="ending" data-ui="ending-panel" aria-live="polite">
             <output data-ui="ending"></output>
             <span data-ui="rest" class="subtle"></span>
           </div>
@@ -208,7 +228,7 @@
         <p class="subtle">A short guide, with the equations tucked below.</p>
       </div>
       <div class="quick-start">
-        <div><h3>01 · Pick a sound</h3><p>Load a playground clip or your own MIDI. Quantum chain keeps the full state evolving across loops.</p></div>
+        <div><h3>01 · Pick a sound</h3><p>Enable Autonomous playback and load an experiment, or choose a MIDI clip from the playground.</p></div>
         <div><h3>02 · Change the possibilities</h3><p>Drag atoms, switch the Hamiltonian, or add a weak measurement. Linked notes compete when blockade is on.</p></div>
         <div><h3>03 · Bend the ending</h3><p>Try Quantum chain at 0% measurement and a 35% flip. Watch phases carry forward and change the next loop.</p></div>
       </div>
