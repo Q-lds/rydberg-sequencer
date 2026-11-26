@@ -111,6 +111,12 @@ with tempo changes. Select **Load clip** or **Surprise me**, and use **↓ MIDI*
 to download the selected file. Each 16-beat clip has two phrases. See the
 [clip guide](examples/midi/README.md) for musical descriptions and experiments.
 
+MIDI imports are limited to 16 MB, 128 tracks, 100,000 events, and 40,000
+melodic note starts. A channel can hold up to 32 unreleased notes of the same
+pitch. Dense MIDI phrases keep up to 96 note slices per half-beat, and MIDI
+playback keeps up to 192 scheduled or sounding voices at a time. The app
+reports rejected imports and omitted notes.
+
 The **Live quantum state** inspector follows the audio clock at each readout.
 Gold outlines show single-note probabilities before measurement and cyan fills
 show them afterward. Weak probes display on/off-favoring signals; full

@@ -124,6 +124,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   vm.runInContext(fs.readFileSync(path.join(root, 'physics.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'experiments.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'autonomous.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'midi.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'midi-examples.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'quantum-view.js'), 'utf8'), context);
   const builds = [];

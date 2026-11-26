@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const files = ['index.html', 'style.css', 'physics.js', 'experiments.js', 'autonomous.js', 'autonomous-worker.js',
-  'midi-examples.js', 'quantum-view.js', 'app.js', 'LICENSE'];
+  'midi.js', 'midi-examples.js', 'quantum-view.js', 'app.js', 'LICENSE'];
 
 function buildSite(destination = path.join(root, '_site')) {
   destination = path.resolve(destination);
