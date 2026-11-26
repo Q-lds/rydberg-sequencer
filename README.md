@@ -4,6 +4,9 @@ A browser sequencer with seven selectable Hamiltonians. Open `index.html` in a
 browser to arrange atoms, load MIDI, and compare coherent echoes with dephasing
 and weak measurement trajectories.
 
+Start with [the short guide](docs/how-it-works.md) for an overview of the two
+playback modes, the clock, and all four presets.
+
 To hear the Hamiltonian on its own, enable **Evolution → Autonomous playback**
 and press **Play**. Every sample draws one joint configuration from the Born
 distribution. Every excited atom plays its assigned pitch, and the all-off
