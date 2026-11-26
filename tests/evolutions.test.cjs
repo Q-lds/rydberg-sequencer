@@ -283,7 +283,7 @@ test('detuned 24-atom trajectories conserve raw probability and obey blockade fo
 });
 
 test('unknown Hamiltonians fail explicitly and legacy calls still select the resonant model', () => {
-  assert.deepEqual(Object.keys(evolutions), [...modes, 'long-range', 'rydberg']);
+  assert.deepEqual(Object.keys(evolutions), [...modes, 'long-range', 'rydberg', 'controlled']);
   assert.throws(() => buildPhysics([0], 'invalid'), RangeError);
   assert.throws(() => buildPhysics([0], '__proto__'), RangeError);
   const [{ model: legacy }] = buildPhysics([2, 1]);

@@ -129,7 +129,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   const build = sandbox.RydbergPhysics.buildPhysics;
   sandbox.RydbergPhysics.buildPhysics = (blocked, evolution, options) => {
     builds.push({ blocked: [...blocked], evolution, tailStrength: options?.tailStrength, omegaT: options?.omegaT,
-      detuning: options?.detuning,
+      detuning: options?.detuning, controlCoupling: options?.controlCoupling,
       positions: options?.positions ? Array.from(options.positions, point => ({ x: point.x, y: point.y })) : undefined });
     return build(blocked, evolution, options);
   };

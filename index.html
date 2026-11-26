@@ -17,7 +17,7 @@
     <header class="page-header">
       <div>
         <h1>Rydberg Sequencer</h1>
-        <p>Six quantum evolution models · <a href="#how-it-works">How it works</a></p>
+        <p>Seven quantum evolution models · <a href="#how-it-works">How it works</a></p>
       </div>
       <div class="header-controls">
         <span data-ui="pass-status" class="subtle" aria-live="polite" hidden></span>
@@ -121,6 +121,7 @@
                 <option value="scar">Many-body scar · 10 atoms</option>
                 <option value="superatoms">Superatoms · 1 + 2 + 3 atoms</option>
                 <option value="conductor">Quantum conductor · 5 atoms</option>
+                <option value="reversal">Quantum-controlled reversal · 6 atoms</option>
               </select>
             </label>
             <label class="evolution-control">Evolution duration (ΩT)
@@ -140,6 +141,7 @@
               <option value="independent">Independent atoms</option>
               <option value="long-range">Blockade + long-range tails</option>
               <option value="rydberg">Full Rydberg</option>
+              <option value="controlled">Quantum-controlled reversal</option>
             </select>
           </label>
           <p id="evolution-help" data-ui="evolution-help" class="subtle" aria-live="polite"></p>
@@ -158,6 +160,14 @@
             </div>
             <input id="global-detuning" data-ui="global-detuning" type="range" min="-100" max="200" step="5" value="0" aria-describedby="detuning-help">
             <p id="detuning-help" class="subtle">For the conductor preset, compare 0 and +1. C3 is the conductor. E4 and G4 are the nearby dimer.</p>
+          </div>
+          <div class="strength-controls" data-ui="controller-controls" hidden>
+            <div class="section-heading">
+              <label for="control-coupling">Controller coupling (g/Ω)</label>
+              <output data-ui="coupling-value" for="control-coupling">2</output>
+            </div>
+            <input id="control-coupling" data-ui="control-coupling" type="range" min="0" max="8" step="0.25" value="2" aria-describedby="controller-help">
+            <p id="controller-help" class="subtle">Compare 0 and 2. The controller bit appears in the state display and has no pitch.</p>
           </div>
         </section>
 
@@ -216,7 +226,7 @@
           </div>
           <p data-ui="state-status" class="subtle">Ready · press Play to watch the state</p>
           <div class="state-legend"><span><i class="legend-before"></i>Before readout</span><span><i class="legend-after"></i>After readout</span></div>
-          <div data-ui="state-bars" class="state-bars" aria-label="Single-atom excitation probabilities"></div>
+          <div data-ui="state-bars" class="state-bars" aria-label="Excitation probabilities"></div>
           <div class="state-readout"><strong data-ui="state-kind"></strong><span data-ui="state-rest"></span></div>
           <p data-ui="state-sample" class="state-sample"></p>
           <p data-ui="state-explanation" class="subtle"></p>
@@ -244,7 +254,7 @@
       </div>
       <div class="guide-steps">
         <details class="guide-step">
-          <summary>Hamiltonians <span>Six ways to evolve</span></summary>
+          <summary>Hamiltonians <span>Seven ways to evolve</span></summary>
           <div class="guide-content">
           <p><strong>Resonant blockade</strong> drives all atoms equally. <strong>Detuned blockade</strong> adds the same excitation offset to every atom. <strong>Alternating detuning</strong> alternates that offset by ascending pitch order. <strong>Independent atoms</strong> turns blockade off. <strong>Blockade + long-range tails</strong> adds a finite interaction between every pair beyond the blockade radius. <strong>Full Rydberg</strong> includes every pair and keeps every excitation configuration in the simulation.</p>
           <p>Let <math><msub><mi>X</mi><mi>i</mi></msub></math> flip atom <math><mi>i</mi></math>, <math><msub><mi>n</mi><mi>i</mi></msub></math> count its excitation, and <math><mi>P</mi></math> project onto blockade-allowed states. The Hamiltonians are:</p>
@@ -269,6 +279,7 @@
           <p>Long-range tail strength sets <math><mi>J</mi><mo>/</mo><mo>(</mo><mi>Ω</mi><mo>/</mo><mn>2</mn><mo>)</mo></math> between 0 and 3. The interaction also stays on after a phase flip. Every distant pair contributes, with no outer distance cutoff. Dashed cyan links show those tails; solid gold links retain ideal blockade. This is a projected blockade model, so short-range double excitations remain excluded.</p>
           <p>Tails couple otherwise separate groups, so the full array must fit within 8,192 allowed configurations. Crowded arrays can still reach 24 atoms. Widely separated arrays may need fewer atoms; setting tail strength to zero restores component factorization.</p>
           <p>Full Rydberg uses finite repulsive interactions at every distance, up to six atoms with a 5 µm minimum spacing. Load <strong>Quantum conductor</strong> in Autonomous playback and compare <strong>Global detuning</strong> at 0 and +1. Follow the nearby E4 and G4 atoms in the state display while C3 acts as the conductor.</p>
+          <p><strong>Quantum-controlled reversal</strong> uses an auxiliary qubit to control the sign of the resonant blockade drive. Load its preset in Autonomous playback. With every atom initially off, a sampled controller bit of 1 accompanies an even number of excited musical atoms, including zero.</p>
           </div>
         </details>
         <details class="guide-step">

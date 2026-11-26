@@ -1,6 +1,6 @@
 (() => {
   const { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
-    boardMask, freshReadout, weakReadouts, rydbergBoardPoint, rydbergLayoutIssue } = globalThis.RydbergPhysics;
+    boardMask, freshReadout, weakReadouts, rydbergBoardPoint, rydbergLayoutIssue, maxControlledAtoms } = globalThis.RydbergPhysics;
   const { clips, encodeMidi } = globalThis.RydbergExamples;
   const root = document.getElementById('rydberg-music-game');
   const ui = Object.fromEntries([...root.querySelectorAll('[data-ui]')].map(element => [element.dataset.ui, element]));
@@ -36,6 +36,12 @@
       points: [[0, 0], [-10, -2.5], [-10, 2.5], [6, -2.5], [6, 2.5]],
       initial: '00000',
       evolution: 'rydberg',
+    },
+    reversal: {
+      pitches: [48, 52, 55, 60, 64, 67],
+      points: [10, 26, 42, 58, 74, 90].map(x => [x, 50]),
+      initial: '000000',
+      evolution: 'controlled',
     },
   };
   const demoNotes = [[48, 60, 64], [55, 60, 64, 67], [55, 62, 67, 71], [55, 60, 64, 69], [48, 60, 67], [55, 64, 67, 71], [48, 60, 64, 69], [55, 62, 67, 71]]
@@ -318,6 +324,7 @@
   }
 
   const isAutonomous = () => ui.autonomous.checked;
+  const isControlled = () => ui.evolution.value === 'controlled';
 
   function reflectPlayback() {
     const autonomous = isAutonomous();
@@ -330,6 +337,20 @@
     ui['autonomous-error'].textContent = '';
     ui['autonomous-error'].hidden = true;
     reflectMusicalControls();
+  }
+
+  function changePlayback() {
+    stop();
+    if (isAutonomous()) {
+      fileRequest++;
+      ui.file.value = '';
+    } else if (isControlled()) {
+      ui.evolution.value = 'resonant';
+    }
+    reflectEvolution();
+    reflectPlayback();
+    showPhrase();
+    save();
   }
 
   function loadExperiment() {
@@ -346,6 +367,7 @@
     ui.evolution.value = evolution;
     ui['tail-strength'].value = tailStrength;
     if (evolution === 'rydberg') ui['global-detuning'].value = 0;
+    if (isControlled()) ui['control-coupling'].value = 2;
     ui['evolution-duration'].value = 24;
     ui['initial-configuration'].value = initial;
     picker.value = '';
@@ -385,6 +407,7 @@
   const selectedStrength = () => ui['measurement-mode'].value === 'fresh' ? null : Number(ui.strength.value) / 100;
   const selectedTailStrength = () => Number(ui['tail-strength'].value) / 100;
   const selectedDetuning = () => Number(ui['global-detuning'].value) / 100;
+  const selectedCoupling = () => Number(ui['control-coupling'].value);
   const selectedGate = () => Number(ui.gate.value) / 100;
   const selectedRelease = () => Number(ui.release.value) / 1000;
   const selectedVolume = () => Number(ui.volume.value) / 100;
@@ -429,6 +452,10 @@
     ui['evolution-help'].textContent = evolution.description;
     ui['tail-controls'].hidden = !evolution.interactions;
     ui['detuning-controls'].hidden = !fullRydberg;
+    ui['controller-controls'].hidden = !isControlled();
+    const coupling = selectedCoupling();
+    ui['coupling-value'].textContent = String(coupling);
+    ui['control-coupling'].setAttribute('aria-valuetext', `${coupling} times Omega`);
     const detuning = selectedDetuning();
     ui['detuning-value'].textContent = `${detuning > 0 ? '+' : ''}${detuning}`;
     ui['global-detuning'].setAttribute('aria-valuetext', `${detuning} times Omega`);
@@ -527,15 +554,17 @@
     const activeBonds = evolutions[evolution].blockade ? graph.bonds : [];
     const longRange = !!evolutions[evolution].interactions;
     const fullRydberg = evolution === 'rydberg';
+    const controlled = isControlled();
     const tails = longRange ? interactionPairs(points, selectedTailStrength()) : [];
     // Pair energies depend on the actual distances, even while blockade edges
     // remain unchanged. Include coordinates and strength in cache invalidation.
     const detuning = fullRydberg ? selectedDetuning() : 0;
+    const controlCoupling = controlled ? selectedCoupling() : undefined;
     const geometry = longRange || fullRydberg
       ? `:${fullRydberg ? detuning : selectedTailStrength()}:${points.map(point => `${point.x},${point.y}`).join(';')}` : '';
     const duration = Number(ui['evolution-duration'].value);
     const omegaT = isAutonomous() && duration >= 1 && duration <= 48 ? duration : undefined;
-    const graphKey = `${evolution}:${graph.blocked.join(',')}${geometry}:${omegaT}`;
+    const graphKey = `${evolution}:${graph.blocked.join(',')}${geometry}:${omegaT}:${controlCoupling}`;
     atoms.forEach((atom, index) => {
       const { x, y } = points[index];
       atom.style.left = `${x}%`;
@@ -560,7 +589,9 @@
     previewInitialStates = null;
     ui['pass-status'].hidden = true;
     physics = { key: graphKey, bonds: activeBonds,
-      components: buildPhysics(graph.blocked, evolution, { positions: points, tailStrength: selectedTailStrength(), omegaT, detuning }) };
+      components: buildPhysics(graph.blocked, evolution, {
+        positions: points, tailStrength: selectedTailStrength(), omegaT, detuning, controlCoupling,
+      }) };
     const pairs = activeBonds.map(([a, b]) => `${noteName(phrase.pitches[a])} with ${noteName(phrase.pitches[b])}`);
     const total = pairs.length;
     ui.bonds.textContent = fullRydberg ? 'Finite interactions between every pair · all configurations allowed'
@@ -571,11 +602,14 @@
     const limited = !physics.components;
     ui.play.disabled = ui.live.disabled = limited || !phrase.pitches.length;
     ui['layout-status'].hidden = !limited;
-    ui['layout-status'].textContent = !limited ? '' : fullRydberg ? rydbergLayoutIssue(points) : longRange
+    ui['layout-status'].textContent = !limited ? '' : controlled
+      ? `Quantum-controlled reversal supports up to ${maxControlledAtoms} musical atoms. Remove atoms or load its preset.`
+      : fullRydberg ? rydbergLayoutIssue(points) : longRange
       ? 'Long-range interactions couple the whole array. This layout exceeds 8,192 allowed configurations. Remove atoms, move more into blockade range, or set tail strength to zero.'
       : 'Too many configurations in one linked group. Split the group or move more atoms into blockade range to play this layout.';
     validateAutonomous();
-    quantumView.reset(phrase.pitches, isAutonomous() || ui['measurement-mode'].value === 'chain', autonomousInitialMask, isAutonomous());
+    quantumView.reset(phrase.pitches, isAutonomous() || ui['measurement-mode'].value === 'chain',
+      autonomousInitialMask, isAutonomous(), controlled);
     drawEnding();
   }
 
@@ -715,6 +749,7 @@
       if (Number.isFinite(saved?.strength)) ui.strength.value = clamp(saved.strength, 0, 100);
       if (Number.isFinite(saved?.tailStrength)) ui['tail-strength'].value = clamp(saved.tailStrength, 0, 300);
       if (Number.isFinite(saved?.globalDetuning)) ui['global-detuning'].value = clamp(saved.globalDetuning, -100, 200);
+      if (Number.isFinite(saved?.controlCoupling)) ui['control-coupling'].value = clamp(saved.controlCoupling, 0, 8);
       if (Number.isFinite(saved?.gate)) ui.gate.value = clamp(saved.gate, 10, 200);
       if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 500);
       if (Number.isFinite(saved?.volume)) ui.volume.value = clamp(saved.volume, 0, 100);
@@ -734,6 +769,7 @@
     } catch {
       // The sequencer is also usable in browsers with storage disabled.
     }
+    if (isControlled()) ui.autonomous.checked = true;
     reflectEvolution();
     reflectPlayback();
     setSong(demo);
@@ -752,6 +788,7 @@
         evolution: ui.evolution.value,
         tailStrength: Number(ui['tail-strength'].value),
         globalDetuning: Number(ui['global-detuning'].value),
+        controlCoupling: selectedCoupling(),
         gate: Number(ui.gate.value), release: Number(ui.release.value), volume: Number(ui.volume.value),
         tempo: Number(ui.tempo.value),
         positions: Object.fromEntries(demoSetup.positions), added: [...demoSetup.added], removed: [...demoSetup.removed],
@@ -805,6 +842,7 @@
     ui.live.textContent = 'Play live';
     ui['flip-now'].disabled = true;
     ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = false;
+    ui['control-coupling'].disabled = false;
     ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = false;
     clearSound();
     quantumView.stop();
@@ -989,6 +1027,7 @@
       ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = true;
       ui['flip-now'].disabled = !live;
       ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = true;
+      ui['control-coupling'].disabled = true;
       preparePass(take, autonomous ? autonomousInitialMask : 0);
       if (autonomous) trajectoryForTake(take);
       drawTakeEnding(take);
@@ -1082,29 +1121,32 @@
   ui.loop.addEventListener('change', save);
   ui.carry.addEventListener('change', save);
   ui.dephase.addEventListener('change', () => { drawEnding(); save(); });
-  ui.evolution.addEventListener('change', () => { stop(); reflectEvolution(); drawBoard(); save(); });
-  ui.autonomous.addEventListener('change', () => {
-    stop();
-    if (isAutonomous()) {
-      fileRequest++;
-      ui.file.value = '';
+  ui.evolution.addEventListener('change', () => {
+    if (isControlled() && !isAutonomous()) {
+      ui.autonomous.checked = true;
+      changePlayback();
+    } else {
+      stop();
+      reflectEvolution();
+      drawBoard();
+      save();
     }
-    reflectPlayback();
-    showPhrase();
-    save();
   });
+  ui.autonomous.addEventListener('change', changePlayback);
   ui.experiment.addEventListener('change', loadExperiment);
   ui['evolution-duration'].addEventListener('input', validateAutonomous);
   ui['evolution-duration'].addEventListener('change', () => { stop(); drawBoard(); save(); });
   ui['initial-configuration'].addEventListener('input', () => {
     validateAutonomous();
-    quantumView.reset(phrase.pitches, true, autonomousInitialMask, true);
+    quantumView.reset(phrase.pitches, true, autonomousInitialMask, true, isControlled());
   });
   ui['initial-configuration'].addEventListener('change', () => { validateAutonomous(); save(); });
   ui['tail-strength'].addEventListener('input', () => { reflectEvolution(); drawBoard(); });
   ui['tail-strength'].addEventListener('change', save);
   ui['global-detuning'].addEventListener('input', reflectEvolution);
   ui['global-detuning'].addEventListener('change', () => { stop(); reflectEvolution(); drawBoard(); save(); });
+  ui['control-coupling'].addEventListener('input', reflectEvolution);
+  ui['control-coupling'].addEventListener('change', () => { stop(); reflectEvolution(); drawBoard(); save(); });
   ui['measurement-mode'].addEventListener('change', () => {
     stop();
     previewInitialMask = 0;

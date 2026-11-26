@@ -177,4 +177,4 @@ function unobservedProbe(rho, states, site, strength) {
     row.map((value, j) => value * (((states[i] ^ states[j]) & (1 << site)) ? factor : 1)))]));
 }
 
-module.exports = { referenceSystem, densityFromState, evolveDensity, unobservedProbe };
+module.exports = { diagonalize, referenceSystem, densityFromState, evolveDensity, unobservedProbe };

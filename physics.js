@@ -5,6 +5,7 @@
   const unitsPerMicrometer = 3.6;
   const minRydbergSpacing = 5;
   const maxRydbergAtoms = 6;
+  const maxControlledAtoms = 8;
   // C6 / ℏ = 865723 rad µm^6/µs and Ω = 4 rad/µs in the reference study.
   const rydbergShiftAt5um = 865723 / (4 * minRydbergSpacing ** 6);
   const evolutions = Object.freeze({
@@ -20,6 +21,8 @@
       description: 'Ideal short-range blockade plus repulsive 1/r⁶ interactions between every more distant pair. Drag atoms to tune the coupling.' }),
     rydberg: Object.freeze({ name: 'Full Rydberg', blockade: false, detuned: true,
       description: 'All atom pairs interact through 1/r⁶ shifts. Close pairs can still both excite. Global detuning shifts each excited atom’s energy.' }),
+    controlled: Object.freeze({ name: 'Quantum-controlled reversal', blockade: true, detuned: false,
+      description: 'One auxiliary qubit coherently controls the sign of the resonant blockade drive. Listen in Autonomous playback.' }),
   });
 
   function gridPoints(count) {
@@ -93,7 +96,7 @@
     return pairs;
   }
 
-  function buildComponent(blocked, scale, detunings, pairs = [], explicitDuration = false) {
+  function buildComponent(blocked, scale, detunings, pairs = [], explicitDuration = false, controller = null) {
     const count = blocked.length;
     const states = [];
     function enumerate(available, state) {
@@ -110,6 +113,17 @@
     if (!enumerate((1 << count) - 1, 0)) return null;
     const indexes = new Map(states.map((state, index) => [state, index]));
     const flips = states.map(state => blocked.map((_, site) => indexes.get(state ^ (1 << site))).filter(index => index !== undefined));
+    if (controller) {
+      const { bit, coupling } = controller;
+      // Z_a multiplies each musical flip by the sign of its controller sector.
+      // An edge that flips only the controller has weight g/Ω in both directions.
+      const weights = flips.map((row, i) => row.map(j => {
+        if ((states[i] ^ states[j]) === bit) return coupling;
+        return (states[i] & bit) ? -1 : 1;
+      }));
+      const model = buildComplexModel(states, indexes, flips, scale, detunings, pairs, weights);
+      return { ...model, controllerBit: bit, controllerOnlyIndex: indexes.get(bit) };
+    }
     if (pairs.length || detunings.some(value => value !== 0)) return buildComplexModel(states, indexes, flips, scale, detunings, pairs);
     const signs = [1, -1, -1, 1];
     const expansions = new Map();
@@ -197,12 +211,13 @@
     return { states, probabilities, advance, initial, populations, reversible: true };
   }
 
-  function buildComplexModel(states, indexes, flips, scale, detunings, pairs) {
+  function buildComplexModel(states, indexes, flips, scale, detunings, pairs, weights = null) {
     const size = states.length;
     const diagonal = states.map(mask => detunings.reduce((energy, value, site) =>
       energy - ((mask & (1 << site)) ? scale * value : 0), 0) + pairs.reduce((energy, { a, b, coupling }) =>
       energy + ((mask & (1 << a)) && (mask & (1 << b)) ? scale * coupling : 0), 0));
-    const bound = Math.max(...diagonal.map((energy, i) => Math.abs(energy) + scale * flips[i].length));
+    const bound = Math.max(...diagonal.map((energy, i) => Math.abs(energy) + scale * (weights
+      ? weights[i].reduce((sum, weight) => sum + Math.abs(weight), 0) : flips[i].length)));
     const cache = new Map();
     function initial(start = 0) {
       if (!indexes.has(start)) throw new RangeError('Initial configuration violates blockade.');
@@ -219,6 +234,7 @@
       if (duration === 0) return state;
       const steps = Math.max(1, Math.ceil(Math.abs(duration) * bound / 2));
       const step = duration / steps;
+      const drive = driveSign * scale;
       let result = { re: state.re.slice(), im: state.im.slice() };
       for (let part = 0; part < steps; part++) {
         let term = { re: result.re.slice(), im: result.im.slice() };
@@ -229,9 +245,12 @@
           for (let i = 0; i < size; i++) {
             let re = diagonal[i] * term.re[i];
             let im = diagonal[i] * term.im[i];
-            for (const neighbor of flips[i]) {
-              re += driveSign * scale * term.re[neighbor];
-              im += driveSign * scale * term.im[neighbor];
+            const neighbors = flips[i];
+            const rowWeights = weights?.[i];
+            for (let j = 0; j < neighbors.length; j++) {
+              const weight = rowWeights ? drive * rowWeights[j] : drive;
+              re += weight * term.re[neighbors[j]];
+              im += weight * term.im[neighbors[j]];
             }
             next.re[i] = factor * im;
             next.im[i] = -factor * re;
@@ -266,7 +285,7 @@
   }
 
   function buildPhysics(blocked, evolution = 'resonant',
-    { positions, tailStrength = 1, omegaT, detuning = 0, rydbergStrength = rydbergShiftAt5um } = {}) {
+    { positions, tailStrength = 1, omegaT, detuning = 0, rydbergStrength = rydbergShiftAt5um, controlCoupling = 2 } = {}) {
     if (!Object.hasOwn(evolutions, evolution)) throw new RangeError(`Unknown evolution: ${evolution}`);
     if (!evolutions[evolution].blockade) blocked = blocked.map(() => 0);
     // Disconnected groups evolve independently under the same global drive.
@@ -275,6 +294,18 @@
       throw new RangeError('Evolution duration ΩT must be positive and finite.');
     }
     const scale = omegaT === undefined ? 3.84 / Math.sqrt(Math.max(4, blocked.length)) : omegaT / 2;
+    if (evolution === 'controlled') {
+      if (!Number.isFinite(controlCoupling) || controlCoupling < 0 || controlCoupling > 8) {
+        throw new RangeError('Controller coupling g/Ω must be between 0 and 8.');
+      }
+      if (blocked.length > maxControlledAtoms) return null;
+      if (!blocked.length) return [];
+      // The same controller acts on every musical atom, even across disconnected groups.
+      const joint = [...blocked, 0];
+      const model = buildComponent(joint, scale, joint.map(() => 0), [], true,
+        { bit: 1 << blocked.length, coupling: controlCoupling });
+      return [{ sites: joint.map((_, site) => site), model }];
+    }
     if (evolution === 'rydberg') {
       if (!Array.isArray(positions) || positions.length !== blocked.length ||
           positions.some(point => !Number.isFinite(point?.x) || !Number.isFinite(point?.y))) {
@@ -350,14 +381,19 @@
     return model.reversible ? model.probabilities(0, 2 * flipPoint - time) : model.echo(time, flipPoint);
   }
 
+  // The controller is sampled jointly but silent. Either controller state
+  // paired with the musical vacuum is an audible rest.
+  const restPopulation = (model, distribution) => distribution[0] + (distribution[model.controllerOnlyIndex] ?? 0);
+
   function restChance(model, flipPoint, dephased) {
-    if (flipPoint === null) return model.probabilities(0, 1)[0];
-    if (!dephased) return coherentProbabilities(model, 1, flipPoint)[0];
+    if (flipPoint === null) return restPopulation(model, model.probabilities(0, 1));
+    if (!dephased) return restPopulation(model, coherentProbabilities(model, 1, flipPoint));
     const midpoint = model.probabilities(0, flipPoint);
     // Both H signs are real symmetric, so return and outward transition odds
     // agree, even though changing the drive sign no longer reverses all of H.
     const returnOdds = model.probabilities(0, 1 - flipPoint, -1);
-    return midpoint.reduce((sum, value, index) => sum + value * returnOdds[index], 0);
+    const controllerOnlyOdds = model.controllerBit && model.probabilities(model.controllerBit, 1 - flipPoint, -1);
+    return midpoint.reduce((sum, value, index) => sum + value * (returnOdds[index] + (controllerOnlyOdds?.[index] ?? 0)), 0);
   }
 
   function applyProbe(states, state, site, strength, draw) {
@@ -396,9 +432,9 @@
       configurations: [{ mask: 0, probability: 1, phase: 0 }] };
   }
 
-  function basisSummary(mask, count) {
+  function basisSummary(mask, count, silentMask = 0) {
     return { probabilities: Array.from({ length: count }, (_, site) => Number(!!(mask & (1 << site)))),
-      rest: Number(mask === 0), configurations: [{ mask, probability: 1, phase: 0 }] };
+      rest: Number((mask & ~silentMask) === 0), configurations: [{ mask, probability: 1, phase: 0 }] };
   }
 
   // Keep only the six most probable configurations. A top-six product cannot
@@ -435,7 +471,7 @@
     summary.configurations = summary.configurations.flatMap(left => local.map(right => ({
       mask: left.mask | right.mask, probability: left.probability * right.probability, phase: left.phase + right.phase,
     }))).sort((a, b) => b.probability - a.probability || a.mask - b.mask).slice(0, 6);
-    summary.rest *= probabilities[0];
+    summary.rest *= restPopulation(model, probabilities);
   }
 
   function relativePhases(summary) {
@@ -466,6 +502,10 @@
     return components.reduce((count, { sites }) => Math.max(count, ...sites.map(site => site + 1)), 0);
   }
 
+  function silentMask(components) {
+    return components.reduce((mask, { sites, model }) => mask | boardMask(sites, model.controllerBit ?? 0), 0);
+  }
+
   function freshReadout(components, time, { flipPoint, dephased, chordDraw, collapseDraw }) {
     const count = registerSize(components);
     const frame = { time, kind: 'fresh-readout', before: emptySummary(count), outcomes: [],
@@ -488,7 +528,7 @@
       frame.sampleProbability *= probabilities[model.states.indexOf(mask)];
       frame.mask |= boardMask(sites, mask);
     }
-    frame.after = basisSummary(frame.mask, count);
+    frame.after = basisSummary(frame.mask, count, silentMask(components));
     frame.outcomes = frame.after.probabilities;
     return completeFrame(frame);
   }
@@ -556,7 +596,7 @@
           if (index !== last || !measureEnding) appendSummary(frames[index].after, sites, model, state, probabilities);
           frames[index].sampleProbability *= probabilities[model.states.indexOf(mask)];
         }
-        if (index === last) rest *= probabilities[0];
+        if (index === last) rest *= restPopulation(model, probabilities);
       }
       if (!measureEnding) finalStates.push(state);
     }
@@ -564,7 +604,7 @@
       for (const [index, frame] of frames.entries()) {
         frame.mask = masks[index];
         if (index === last && measureEnding) {
-          frame.after = basisSummary(frame.mask, count);
+          frame.after = basisSummary(frame.mask, count, silentMask(components));
           frame.outcomes = frame.after.probabilities;
         }
         completeFrame(frame);
@@ -575,7 +615,7 @@
   }
 
   const physics = { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
-    rydbergBoardPoint, rydbergLayoutIssue,
+    rydbergBoardPoint, rydbergLayoutIssue, maxControlledAtoms,
     boardMask, basisSummary, freshReadout, weakReadouts };
   if (typeof module === 'object' && module.exports) module.exports = physics;
   else globalThis.RydbergPhysics = physics;

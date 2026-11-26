@@ -2,8 +2,8 @@
 
 ## Hamiltonian and units
 
-Each pitch is a two-level atom: `0` is off and `1` is excited. In the four blockade
-modes, positions define an undirected blockade graph. Its allowed bit strings are
+Each pitch is a two-level atom: `0` is off and `1` is excited. In the blockade
+modes, positions define an undirected blockade graph. Its allowed musical bit strings are
 exactly the independent sets of that graph: no linked pair may both have bit `1`.
 Independent atoms and Full Rydberg allow all bit strings.
 
@@ -41,6 +41,7 @@ The selector provides these dimensionless Hamiltonians `K=HT/hbar`:
 | Independent atoms | `gamma*sum_i X_i` | All bit strings |
 | Blockade + long-range tails | `gamma*A + gamma*lambda*sum_(i<j) (Rb/r_ij)^6*n_i*n_j` | Blockade independent sets |
 | Full Rydberg | `gamma*sum_i X_i - Delta*T*sum_i n_i + sum_(i<j) C6*T/(hbar*r_ij^6)*n_i*n_j` | All bit strings |
+| Quantum-controlled reversal | `gamma*(Z_a ⊗ A + (g/Omega)*X_a ⊗ I)` | Blockade independent set and controller bit |
 
 Evolution over normalized duration `u` is `exp(-i*K*u)`. The detuned blockade modes fix
 `Delta=Omega/2`, so `Delta*T=gamma`. Indices start at zero on the lowest pitch
@@ -135,6 +136,49 @@ The JavaScript regression matches the Python reference within 1e-10 using
 values recorded to 12 decimal places. The nearby conditional difference switches from
 suppression to enhancement. The diagnostic grid is independent of playback's
 fixed sampling clock.
+
+## Quantum-controlled reversal
+
+Let `H` be the musical resonant blockade Hamiltonian. The joint Hamiltonian is
+
+\[
+H_{\rm tot}= Z_a\otimes H + \frac{\hbar g}{2} X_a\otimes I.
+\]
+
+The two controller sectors apply opposite signs to the musical drive. The
+coupling term connects identical musical configurations across those sectors.
+One controller acts on the whole array, including disconnected blockade
+groups. The simulator supports up to eight musical atoms plus this qubit.
+The six-atom preset starts all atoms and the controller in state 0. Each new
+Play prepares the selected musical configuration with the controller in state 0.
+
+In a musical energy eigenstate with `H/(ℏΩ)` eigenvalue λ, write
+τ = Ωt, η = g/Ω, and w = √(λ² + η²/4). The exact sector evolution is
+
+\[
+U_\lambda(\tau)=\cos(w\tau)I-
+ i\frac{\sin(w\tau)}{w}\left(\lambda Z_a+\frac{\eta}{2}X_a\right).
+\]
+
+At w = 0, use τ for the sine ratio. The tests diagonalize the musical
+Hamiltonian independently and compare the resulting complex amplitudes in
+both sectors. The g = 0 case recovers ordinary resonant blockade when the
+controller starts in state 0.
+
+The amplitude operator for a controller transition from 0 to 1 is proportional
+to \(\sin(\tau\sqrt{\lambda^2+\eta^2/4})/\sqrt{\lambda^2+\eta^2/4}\), an even
+function of λ. Musical excitation parity sends H to −H. The transition
+operator therefore preserves the starting musical parity. A controller sample
+of 1 accompanies even parity from the vacuum, or odd parity from an odd
+starting configuration. Regression tests check the complex amplitudes and
+normalization through Ωt = 480 and bound the forbidden joint probability
+below 1e-22 at the tested cycle boundaries.
+
+Autonomous playback draws one joint configuration on the fixed clock without
+collapsing the simulated state. The musical bits sound directly. The inspector
+displays the controller bit and its excitation probability. The rest
+probability adds the two weights for a musical vacuum, one for each controller
+state. The full joint state continues across clock cycles.
 
 ## Phase reversal and dephasing
 

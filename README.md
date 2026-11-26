@@ -1,6 +1,6 @@
 # Rydberg Sequencer
 
-A browser sequencer with six selectable Hamiltonians. Open `index.html` in a
+A browser sequencer with seven selectable Hamiltonians. Open `index.html` in a
 browser to arrange atoms, load MIDI, and compare coherent echoes with dephasing
 and weak measurement trajectories.
 
@@ -38,10 +38,18 @@ in this mode. Each new Play starts from the chosen initial configuration.
   at 0 and higher mean excitation at +1. E3/G3 form the distant dimer. Each
   excited atom, including the conductor, sounds its pitch on the same fixed
   sampling clock. See the [numerical comparison](docs/math.md#full-rydberg-and-the-quantum-conductor).
+- **Quantum-controlled reversal** uses a six-atom blockade chain and one silent
+  controller qubit. Try **Controller coupling (g/Ω)** at **0** and **2**. At 0
+  the chain follows ordinary resonant blockade. At 2, watch the sampled
+  controller bit in the state display. From the all-off starting state,
+  **Controller 1** accompanies an even number of excited musical atoms,
+  including zero. Each chord and its controller bit come from the same draw.
+  See the [exact solution](docs/math.md#quantum-controlled-reversal).
 
 Use **Evolution → Hamiltonian** to select resonant blockade, uniform detuning,
 alternating detuning by pitch order, independent atoms, projected interaction
-tails, or Full Rydberg. The detuned blockade choices use `Delta=Omega/2`.
+tails, Full Rydberg, or Quantum-controlled reversal. Selecting the reversal
+model enables Autonomous playback. The detuned blockade choices use `Delta=Omega/2`.
 Full Rydberg supports up to six atoms at a simulated spacing of at least 5 µm.
 Every pair interacts through a finite repulsive shift proportional to 1/r⁶, so
 all bit strings are available. Phase flips in MIDI mode reverse the drive while
@@ -143,6 +151,9 @@ runs the same check on pushes and pull requests.
 - `tests/full-rydberg.test.cjs`: exact Rabi and blockade limits, complex
   amplitudes against dense evolution, the Python conductor detuning scan, and
   fixed-clock playback of all sampled bits.
+- `tests/controlled.test.cjs`: exact qubit evolution in each energy sector,
+  parity and norm across repeated cycles, joint sampling, and playback with
+  the controller outside the pitch map.
 - `tests/app.test.cjs`: the real app scripts with DOM/audio boundaries, covering
   selector wiring, persistence, blockade display, previews, and playback locking.
 - `tests/long-range.test.cjs`: the inverse-sixth law, pair phases, independent

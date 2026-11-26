@@ -6,10 +6,15 @@
 
   function createQuantumView(ui, noteName) {
     let pitches = [];
+    let labels = [];
+    let hasController = false;
     let current;
     let records = [];
     let stopped = false;
-    const label = mask => pitches.filter((_, site) => mask & (1 << site)).map(noteName).join(' + ') || 'Rest';
+    function label(mask) {
+      const chord = pitches.filter((_, site) => mask & (1 << site)).map(noteName).join(' + ') || 'Rest';
+      return hasController ? `${chord} · Controller ${(mask >> pitches.length) & 1}` : chord;
+    }
     const eventName = frame => frame.kind === 'initial' ? 'Starting state'
       : frame.kind === 'measurement' ? 'Ending collapse'
       : frame.kind === 'boundary' ? 'Quantum boundary · no collapse'
@@ -24,7 +29,7 @@
         ? `${stopped ? 'Last played · ' : ''}Pass ${record.number} · readout ${index + 1}/${record.total} · ${eventName(frame)}`
         : 'Ready · press Play to watch the state';
       ui['state-kind'].textContent = record.autonomous && record.number > 1 ? 'Coherent evolution' : eventName(frame);
-      ui['state-bars'].innerHTML = pitches.map((pitch, site) => {
+      ui['state-bars'].innerHTML = labels.map((name, site) => {
         const before = frame.before.probabilities[site] || 0;
         const after = frame.after.probabilities[site] || 0;
         const full = frame.kind === 'measurement' || frame.kind === 'fresh-readout';
@@ -32,8 +37,8 @@
         const signal = outcome === null || outcome === undefined ? '' : full || frame.strength === 1
           ? `${outcome}` : outcome === 1 ? '↑' : '↓';
         const meaning = !signal ? 'no probe' : full || frame.strength === 1 ? `measured ${outcome}` : outcome === 1 ? 'signal favors on' : 'signal favors off';
-        return `<div class="state-note" role="meter" aria-label="${escape(noteName(pitch))}: ${percent(before)} before, ${percent(after)} after; ${meaning}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${100 * clip(after)}">
-          <span class="state-note-heading"><strong>${escape(noteName(pitch))}</strong><span>${percent(after)} <b class="probe-signal" title="${meaning}">${signal}</b></span></span>
+        return `<div class="state-note" role="meter" aria-label="${escape(name)}: ${percent(before)} before, ${percent(after)} after; ${meaning}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${100 * clip(after)}">
+          <span class="state-note-heading"><strong>${escape(name)}</strong><span>${percent(after)} <b class="probe-signal" title="${meaning}">${signal}</b></span></span>
           <span class="probability-track"><i class="probability-before" style="width:${100 * clip(before)}%"></i><i class="probability-after" style="width:${100 * clip(after)}%"></i></span>
         </div>`;
       }).join('');
@@ -88,13 +93,16 @@
         `<div class="loop-state-card"><strong>Pass ${item.number}</strong><span>Started · ${item.chain ? (item.startRest === null ? 'quantum state' : `P(rest) ${percent(item.startRest)}`) : escape(label(item.initialMask))}</span><span>${item.chain ? 'Sound sample' : 'Measured'} · ${escape(label(item.endingMask))}</span><small>${item.chain ? 'Wavefunction continues' : item.carry ? 'Carries into next loop' : 'Resets next loop'}</small></div>`).join('');
     }
 
-    function reset(nextPitches, chain = false, initialMask = 0, autonomous = false) {
+    function reset(nextPitches, chain = false, initialMask = 0, autonomous = false, controller = false) {
       pitches = [...nextPitches];
+      hasController = controller;
+      labels = pitches.map(noteName);
+      if (hasController) labels.push('Controller');
       current = null;
       records = [];
       stopped = false;
       ui['state-hold'].checked = false;
-      const state = basisSummary(initialMask, pitches.length);
+      const state = basisSummary(initialMask, labels.length);
       render({ kind: 'initial', mask: initialMask, outcomes: [], before: state, after: state }, 0,
         { number: 0, initialMask, events: [], carry: true, chain, autonomous });
     }
