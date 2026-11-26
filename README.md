@@ -135,6 +135,11 @@ npm test
 npm run check
 ```
 
+Run `npm run evaluate` for the fixed-clock comparison against independent
+atoms, shuffled chords, and static chord distributions. The
+[evaluation report](docs/evaluation.md) explains the controls, results, and
+limits of the comparison.
+
 `npm run check` checks the application and physics JavaScript syntax and runs
 the full suite. `npm run test:watch` reruns tests while editing. GitHub Actions
 runs the same check on pushes and pull requests.

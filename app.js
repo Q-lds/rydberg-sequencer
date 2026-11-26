@@ -1,6 +1,7 @@
 (() => {
   const { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
-    boardMask, freshReadout, weakReadouts, rydbergBoardPoint, rydbergLayoutIssue, maxControlledAtoms } = globalThis.RydbergPhysics;
+    boardMask, freshReadout, weakReadouts, rydbergLayoutIssue, maxControlledAtoms } = globalThis.RydbergPhysics;
+  const { clock, experiments, configurationMask } = globalThis.RydbergExperiments;
   const { clips, encodeMidi } = globalThis.RydbergExamples;
   const root = document.getElementById('rydberg-music-game');
   const ui = Object.fromEntries([...root.querySelectorAll('[data-ui]')].map(element => [element.dataset.ui, element]));
@@ -11,39 +12,8 @@
   const phraseBeats = 8;
   const maxFileSize = 16 * 1024 * 1024;
   const maxAtoms = 24;
-  const samplesPerCycle = 32;
-  const sampleSeconds = .16;
+  const { samplesPerCycle, sampleSeconds } = clock;
   const autonomousPitches = [48, 55, 60, 62, 64, 67, 69, 71];
-  const trimerHeight = 9 * Math.sqrt(3) * 1.8;
-  const experiments = {
-    scar: {
-      pitches: [48, 52, 55, 57, 60, 62, 64, 67, 69, 72],
-      // Fold the path to fit the board. Only consecutive sites are linked.
-      points: [[10, 16], [30, 16], [50, 16], [70, 16], [88, 33],
-        [88, 67], [70, 84], [50, 84], [30, 84], [10, 84]],
-      initial: '1010101010',
-    },
-    superatoms: {
-      pitches: [48, 55, 59, 64, 67, 71],
-      points: [[28, 14], [63, 14], [81, 14],
-        [50, 70 - 2 * trimerHeight / 3], [41, 70 + trimerHeight / 3], [59, 70 + trimerHeight / 3]],
-      initial: '000000',
-      tailStrength: 200,
-    },
-    conductor: {
-      pitches: [48, 52, 55, 64, 67],
-      // Coordinates in µm, in ascending pitch order: conductor, far, near.
-      points: [[0, 0], [-10, -2.5], [-10, 2.5], [6, -2.5], [6, 2.5]],
-      initial: '00000',
-      evolution: 'rydberg',
-    },
-    reversal: {
-      pitches: [48, 52, 55, 60, 64, 67],
-      points: [10, 26, 42, 58, 74, 90].map(x => [x, 50]),
-      initial: '000000',
-      evolution: 'controlled',
-    },
-  };
   const demoNotes = [[48, 60, 64], [55, 60, 64, 67], [55, 62, 67, 71], [55, 60, 64, 69], [48, 60, 67], [55, 64, 67, 71], [48, 60, 64, 69], [55, 62, 67, 71]]
     .flatMap((chord, beat) => chord.map(pitch => ({ pitch, velocity: pitch < 60 ? 72 : 95, start: beat * 480, end: (beat + 1) * 480 })));
   const demo = { division: 480, tracks: [{ name: 'Demo phrase', notes: demoNotes, end: 3840 }], tempos: [{ tick: 0, tempo: 430000 }] };
@@ -356,19 +326,16 @@
   function loadExperiment() {
     const picker = ui.experiment;
     if (!isAutonomous() || !Object.hasOwn(experiments, picker.value)) return;
-    const { pitches, points, initial, evolution = 'resonant', tailStrength = 100 } = experiments[picker.value];
+    const { pitches, positions, initial, evolution, tailStrength = 1, detuning, controlCoupling } = experiments[picker.value];
     stop();
     autonomousSetup.added = new Set(pitches);
-    autonomousSetup.positions = new Map(pitches.map((pitch, i) => {
-      const [x, y] = points[i];
-      return [pitch, evolution === 'rydberg' ? rydbergBoardPoint(x, y) : { x, y }];
-    }));
+    autonomousSetup.positions = new Map(pitches.map((pitch, i) => [pitch, { ...positions[i] }]));
     selected = undefined;
     ui.evolution.value = evolution;
-    ui['tail-strength'].value = tailStrength;
-    if (evolution === 'rydberg') ui['global-detuning'].value = 0;
-    if (isControlled()) ui['control-coupling'].value = 2;
-    ui['evolution-duration'].value = 24;
+    ui['tail-strength'].value = 100 * tailStrength;
+    if (detuning !== undefined) ui['global-detuning'].value = 100 * detuning;
+    if (controlCoupling !== undefined) ui['control-coupling'].value = controlCoupling;
+    ui['evolution-duration'].value = clock.omegaT;
     ui['initial-configuration'].value = initial;
     picker.value = '';
     reflectEvolution();
@@ -386,7 +353,7 @@
     if (input && (!/^[01]+$/.test(input) || input.length !== phrase.pitches.length)) {
       error = `Enter ${phrase.pitches.length} zeros or ones, in ascending pitch order.`;
     } else {
-      for (let site = 0; site < input.length; site++) if (input[site] === '1') mask |= 1 << site;
+      mask = configurationMask(input);
       if (physics.bonds.some(([left, right]) => (mask & (1 << left)) && (mask & (1 << right)))) {
         error = 'Linked atoms cannot both start excited.';
       }
