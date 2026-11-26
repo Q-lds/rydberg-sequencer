@@ -251,16 +251,32 @@
         <p class="subtle">A short guide, with the equations tucked below.</p>
       </div>
       <div class="quick-start">
-        <div><h3>01 · Pick a sound</h3><p>Enable Autonomous playback and load an experiment, or choose a MIDI clip from the playground.</p></div>
-        <div><h3>02 · Change the possibilities</h3><p>Drag atoms, switch the Hamiltonian, or add a weak measurement. Linked notes compete when blockade is on.</p></div>
-        <div><h3>03 · Bend the ending</h3><p>Try Quantum chain at 0% measurement and a 35% flip. Watch phases carry forward and change the next loop.</p></div>
+        <div>
+          <h3>Autonomous playback</h3>
+          <p>In <strong>Evolution</strong>, turn on <strong>Autonomous playback</strong>, pick an experiment, and press <strong>Play</strong>. Start with <strong>Many-body scar</strong> and listen for its opening chord to return.</p>
+          <p>Each tick draws a chord directly from the evolving quantum state. Try <strong>Tempo</strong> to hear the same physical evolution at a different speed.</p>
+        </div>
+        <div>
+          <h3>MIDI playback</h3>
+          <p>Turn off <strong>Autonomous playback</strong>. Use the demo or choose a clip in the <strong>MIDI playground</strong> and select <strong>Load clip</strong>. Then press <strong>Play phrase</strong>.</p>
+          <p>For an echo experiment, choose <strong>Resonant blockade</strong> and <strong>Quantum chain</strong>, set measurement strength to <strong>0%</strong> and the phase flip to <strong>35%</strong>, and turn on <strong>Loop phrase</strong>.</p>
+        </div>
       </div>
       <div class="guide-steps">
+        <details class="guide-step">
+          <summary>Autonomous presets <span>Four experiments to try</span></summary>
+          <div class="guide-content">
+          <p><strong>Many-body scar</strong> starts a ten-atom blockade chain in the alternating configuration <code>1010101010</code>. The initial chord becomes likely again near Ωt = 9.4. Watch for it to recur in the state inspector. The clock keeps sampling at regular intervals through the revival.</p>
+          <p><strong>Superatoms</strong> starts a single atom, a dimer, and a trimer all off. The groups oscillate at different rates. Switch from <strong>Resonant blockade</strong> to <strong>Blockade + long-range tails</strong> to couple the groups without moving the atoms. The preset sets <strong>Tail strength</strong> to 2 × Ω/2 for this comparison.</p>
+          <p><strong>Quantum conductor</strong> uses <strong>Full Rydberg</strong>. Play at <strong>Global detuning (Δ/Ω)</strong> 0, then stop and try +1. Compare E4 and G4 when the C3 conductor is on and when it is off. On average, C3 excitation suppresses the nearby pair at 0 and enhances it at +1. E3 and G3 are the distant pair.</p>
+          <p><strong>Quantum-controlled reversal</strong> adds a silent controller qubit to a six-atom blockade chain. Compare <strong>Controller coupling (g/Ω)</strong> 0 and 2. From the all-off start, a joint sample with controller bit 1 always has an even number of excited musical atoms, including zero. Look for the controller bit beside the chord in the state inspector.</p>
+          </div>
+        </details>
         <details class="guide-step">
           <summary>Hamiltonians <span>Seven ways to evolve</span></summary>
           <div class="guide-content">
           <p><strong>Resonant blockade</strong> drives all atoms equally. <strong>Detuned blockade</strong> adds the same excitation offset to every atom. <strong>Alternating detuning</strong> alternates that offset by ascending pitch order. <strong>Independent atoms</strong> turns blockade off. <strong>Blockade + long-range tails</strong> adds a finite interaction between every pair beyond the blockade radius. <strong>Full Rydberg</strong> includes every pair and keeps every excitation configuration in the simulation.</p>
-          <p>Let <math><msub><mi>X</mi><mi>i</mi></msub></math> flip atom <math><mi>i</mi></math>, <math><msub><mi>n</mi><mi>i</mi></msub></math> count its excitation, and <math><mi>P</mi></math> project onto blockade-allowed states. The Hamiltonians are:</p>
+          <p>In the equations below, <math><msub><mi>X</mi><mi>i</mi></msub></math> flips atom <math><mi>i</mi></math>, <math><msub><mi>n</mi><mi>i</mi></msub></math> counts its excitation, and <math><mi>P</mi></math> keeps the configurations allowed by ideal blockade.</p>
           <div class="equations">
             <math display="block" aria-label="Resonant blockade: H over h bar equals Omega over two times P sum X i P">
               <mfrac><msub><mi>H</mi><mtext>res</mtext></msub><mi>ℏ</mi></mfrac><mo>=</mo><mfrac><mi>Ω</mi><mn>2</mn></mfrac><mi>P</mi><mo>(</mo><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>X</mi><mi>i</mi></msub><mo>)</mo><mi>P</mi>
@@ -281,14 +297,14 @@
           <p>The detuned blockade choices use <math><mi>Δ</mi><mo>=</mo><mi>Ω</mi><mo>/</mo><mn>2</mn></math>. Alternating indices start at zero on the lowest pitch. A phase flip reverses only the drive term; detuning stays on, so a halfway flip generally does not undo the full evolution.</p>
           <p>Long-range tail strength sets <math><mi>J</mi><mo>/</mo><mo>(</mo><mi>Ω</mi><mo>/</mo><mn>2</mn><mo>)</mo></math> between 0 and 3. The interaction also stays on after a phase flip. Every distant pair contributes, with no outer distance cutoff. Dashed cyan links show those tails; solid gold links retain ideal blockade. This is a projected blockade model, so short-range double excitations remain excluded.</p>
           <p>Tails couple otherwise separate groups, so the full array must fit within 8,192 allowed configurations. Crowded arrays can still reach 24 atoms. Widely separated arrays may need fewer atoms; setting tail strength to zero restores component factorization.</p>
-          <p>Full Rydberg uses finite repulsive interactions at every distance, up to six atoms with a 5 µm minimum spacing. Load <strong>Quantum conductor</strong> in Autonomous playback and compare <strong>Global detuning</strong> at 0 and +1. Follow the nearby E4 and G4 atoms in the state display while C3 acts as the conductor.</p>
-          <p><strong>Quantum-controlled reversal</strong> uses an auxiliary qubit to control the sign of the resonant blockade drive. Load its preset in Autonomous playback. With every atom initially off, a sampled controller bit of 1 accompanies an even number of excited musical atoms, including zero.</p>
+          <p><strong>Full Rydberg</strong> uses finite repulsive interactions at every distance, up to six atoms with a 5 µm minimum spacing. <strong>Global detuning</strong> adjusts the energy of an excited atom.</p>
+          <p><strong>Quantum-controlled reversal</strong> adds a qubit that coherently controls the sign of the resonant blockade drive. It runs in Autonomous playback.</p>
           </div>
         </details>
         <details class="guide-step">
           <summary>Atom positions <span>Which chords are possible?</span></summary>
           <div class="guide-content">
-          <p>Load a MIDI track or use the demo. Each phrase spans up to eight beats, with one atom per pitch and up to 24 atoms. C4 and C5 can move independently.</p>
+          <p>Each atom is assigned one pitch, so C4 and C5 can move independently. In MIDI playback, the board starts with pitches from a phrase of up to eight beats. In Autonomous playback, the board has its own pitch map, and loading a preset replaces it.</p>
           <p>Write the array state as a bit string <math><mi>b</mi><mo>=</mo><mo>(</mo><msub><mi>b</mi><mn>0</mn></msub><mo>,</mo><mo>…</mo><mo>,</mo><msub><mi>b</mi><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>)</mo></math>. A bit of <math><msub><mi>b</mi><mi>i</mi></msub><mo>=</mo><mn>1</mn></math> selects that pitch. With blockade on, two atoms are linked when their distance is below the blockade radius. A linked pair cannot both be selected.</p>
           <div class="equations">
             <math display="block" aria-label="If the distance between atoms i and j is below the blockade radius, the product of their bits is zero">
@@ -305,7 +321,7 @@
         <details class="guide-step">
           <summary>Quantum drive <span>From amplitudes to notes</span></summary>
           <div class="guide-content">
-          <p>For <strong>Resonant blockade</strong>, let <math><mi>A</mi></math> connect two allowed configurations whenever they differ by exactly one note. Let <math><mi>u</mi></math> be the fraction of the phrase elapsed, and let <math><mi>γ</mi></math> set the drive strength. A pass starting with all atoms off evolves as follows before a phase flip. Quantum chain instead continues the previous pass’s full state; Weak measurement with carry starts from its measured ending.</p>
+          <p>For <strong>Resonant blockade</strong>, let <math><mi>A</mi></math> connect two allowed configurations whenever they differ by exactly one atom. Let <math><mi>u</mi></math> be elapsed time in units of <math><mi>T</mi></math>, and let <math><mi>γ</mi></math> be half the pulse area <math><mi>Ω</mi><mi>T</mi></math>. The example below starts all off and evolves without a flip or probe.</p>
           <div class="equations">
             <math display="block" aria-label="The state at u is the exponential of negative i gamma u A acting on the all-off state">
               <mo>|</mo><mi>ψ</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>⟩</mo><mo>=</mo>
@@ -317,11 +333,11 @@
               <msup><mrow><mo>|</mo><mo>⟨</mo><mi>b</mi><mo>∣</mo><mi>ψ</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>⟩</mo><mo>|</mo></mrow><mn>2</mn></msup>
             </math>
           </div>
-          <p>At each half-beat the game samples one whole bit string and plays the selected pitches that are active in the MIDI. The ending readout uses the full set of pitches on the board.</p>
+          <p>Both modes draw a whole configuration from the joint Born probabilities, so the sampled notes retain the correlations between atoms. <strong>Autonomous playback</strong> sounds every sampled musical pitch on its fixed clock. <strong>MIDI playback</strong> samples at each half-beat and sounds the sampled pitches active in the MIDI. Its ending readout uses the full board.</p>
           </div>
         </details>
         <details class="guide-step">
-          <summary>Phase flips &amp; echoes <span>Why the ending changes</span></summary>
+          <summary>Phase flips &amp; echoes <span>MIDI playback</span></summary>
           <div class="guide-content">
           <p>For <strong>Resonant blockade</strong> and <strong>Independent atoms</strong>, a 180° flip reverses the full Hamiltonian. If you flip at fraction <math><mi>f</mi></math>, the array evolves forward for <math><mi>f</mi></math> and backward for <math><mn>1</mn><mo>−</mo><mi>f</mi></math>. The two evolutions combine at the ending. In the independent case, <math><mi>A</mi></math> connects the unrestricted configurations.</p>
           <div class="equations">
@@ -365,11 +381,12 @@
               <tr><th scope="row">50%, dephased</th><td><strong>6%</strong></td></tr>
             </tbody>
           </table>
+          <p>In Resonant blockade, the live chance of a rest rounds to the nearest whole percent. At a 25% coherent flip, <strong>0.21%</strong> appears as <strong>0%</strong>. The ending can still be a rest, but it is rare.</p>
           <p>Select <strong>Resonant blockade</strong>, use <strong>Reset demo</strong> in <strong>Fresh shots</strong> mode and try a 50% flip with <strong>Dephase at flip</strong> off, then on. Both versions have the same odds for every chord at the moment of the flip. The ending changes because the second half can use the relative phases to reconstruct the starting state.</p>
           </div>
         </details>
         <details class="guide-step">
-          <summary>Measurement <span>How probes change a phrase</span></summary>
+          <summary>Measurement <span>MIDI readout modes</span></summary>
           <div class="guide-content">
           <p><strong>Quantum chain</strong> carries the full wavefunction, including amplitudes, relative phases, and correlations, from one pass into the next. The boundary chord is sampled for sound without measuring or resetting the state. At 0% measurement strength, the chain evolves coherently across loops. Higher strengths add probes at intermediate half-beats; their conditional changes carry forward too.</p>
           <p><strong>Weak measurement</strong> uses the same intermediate probes but fully measures the ending. With <strong>Carry measured ending into next loop</strong> checked, that definite configuration starts the next pass. Uncheck it to prepare all atoms off each time. <strong>Fresh shots</strong> prepares all off independently for every readout. Every pass gets new sampling draws in all modes.</p>
@@ -378,11 +395,13 @@
           </div>
         </details>
         <details class="guide-step">
-          <summary>Playback <span>Live flips, phrases &amp; loops</span></summary>
+          <summary>Playback <span>Fixed clock and MIDI timing</span></summary>
           <div class="guide-content">
-          <p><strong>Play phrase</strong> uses the slider timing. In <strong>Play live</strong>, press <strong>Flip now</strong> while listening; you can flip again on each pass. <strong>Loop phrase</strong> repeats the selected MIDI pattern. Quantum chain carries the full state; Weak measurement can carry its measured ending. The drive/flip timing restarts each pass, with the quantum state held unchanged during the fixed ending-readout interval. The pass counter marks each new pass. A new manual Play starts all atoms off.</p>
-          <p><strong>Gate</strong> scales each played note slice: 50% is half its original length; 200% is twice as long. The sequencer checks the MIDI at each half-beat, so these are slices of the source notes. <strong>Release</strong> adds a fade after that gate, up to 500 ms. Long gates and releases can overlap later notes and loops. <strong>Volume</strong> changes the overall level immediately, including sounding tails. These controls are saved between visits. They shape the sound without changing quantum evolution or the loop’s timing.</p>
-          <p><strong>Tempo</strong> scales the MIDI’s speed from 0.5× to 2×, including tempo changes in the file. Move it while playing: the current phrase position and quantum state continue, upcoming notes follow the new speed, and sounding notes finish their current gate/release. Pitch stays the same. The live state inspector and phase flips follow the new timing.</p>
+          <p><strong>Autonomous playback</strong> takes one sample every <strong>160 ms at 1×</strong>. The simulated state evolves continuously through those samples without collapsing, restarting, or adding a phrase ending. Each new press of <strong>Play</strong> starts from the chosen <strong>Initial configuration</strong>, with one bit per atom in order from lowest pitch to highest. A blank field starts every atom off.</p>
+          <p><strong>Evolution duration (ΩT)</strong> sets the physical step between samples to <strong>ΩT / 32</strong>. The default ΩT of 24 gives a step of 0.75 in Ωt. <strong>Tempo</strong> changes only the audio interval, from 320 ms at 0.5× to 80 ms at 2×. If a tick is missed, the clock continues and the missed chord is silent.</p>
+          <p>In <strong>MIDI playback</strong>, <strong>Play phrase</strong> uses the phase flip slider. In <strong>Play live</strong>, press <strong>Flip now</strong> while listening. <strong>Loop phrase</strong> repeats the selected MIDI pattern. The drive and flip timing restart each pass, and the state is held during the ending readout. Quantum chain carries the full state, and Weak measurement can carry its measured ending. Each new manual Play starts all atoms off.</p>
+          <p><strong>Tempo</strong> scales the MIDI’s speed from 0.5× to 2×, including tempo changes in the file. Move it while playing to retime upcoming notes and keep the current position and quantum state. Sounding notes finish their current gate and release.</p>
+          <p><strong>Gate</strong> scales note length. In Autonomous playback the base length is one clock interval. In MIDI playback it is the portion of the source note within the half-beat. <strong>Release</strong> adds a fade of up to 500 ms, and <strong>Volume</strong> changes the overall level. Long gates or releases can overlap later notes. These settings shape the sound without changing the sampled quantum state.</p>
           </div>
         </details>
       </div>

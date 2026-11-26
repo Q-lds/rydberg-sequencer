@@ -199,7 +199,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 }
 .guide { display: grid; gap: 1rem; margin-top: .9rem; scroll-margin-top: 1rem; }
 .guide-heading { display: flex; flex-wrap: wrap; gap: .3rem 1rem; justify-content: space-between; align-items: baseline; }
-.quick-start { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.quick-start { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
 .quick-start > div { display: grid; align-content: start; gap: .4rem; }
 .quick-start p { font-size: .875rem; }
 .guide-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem .9rem; align-items: start; }
