@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Arrange note atoms, load a MIDI phrase, and use a phase flip to change how it ends.">
+  <meta name="theme-color" content="#10121d">
+  <title>Rydberg Sequencer</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="physics.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main id="rydberg-music-game">
+    <header class="page-header">
+      <div>
+        <h1>Rydberg Sequencer</h1>
+        <p>Ideal Rydberg blockade simulation · <a href="#how-it-works">How it works</a></p>
+      </div>
+      <div class="header-controls">
+        <label class="loop-toggle">
+          <input data-ui="loop" type="checkbox">
+          <span>Loop phrase</span>
+          <span class="loop-state" aria-hidden="true"></span>
+        </label>
+        <button data-ui="demo" type="button">Use demo</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="panel field" aria-labelledby="array-heading">
+        <div class="section-heading">
+          <h2 id="array-heading">Atom array</h2>
+          <p data-ui="atom-count" class="subtle"></p>
+        </div>
+        <div data-ui="board" class="board" aria-label="Atom positions" role="group">
+          <svg data-ui="links" class="links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="board-details">
+          <p data-ui="bonds" aria-live="polite"></p>
+          <p class="subtle">Drag notes or use the arrow keys</p>
+        </div>
+        <div class="atom-controls">
+          <label for="atom-pitch" class="sr-only">Pitch to add</label>
+          <select id="atom-pitch" data-ui="pitch"></select>
+          <button data-ui="add-atom" type="button">Add atom</button>
+          <button data-ui="remove-atom" class="quiet" type="button" disabled>Remove atom</button>
+        </div>
+        <p data-ui="layout-status" class="subtle" aria-live="polite" hidden></p>
+      </section>
+
+      <div class="right-rail">
+        <section class="panel controls" aria-labelledby="midi-heading">
+          <h2 id="midi-heading">MIDI source</h2>
+          <p data-ui="source" class="subtle source" aria-live="polite"></p>
+          <label class="file-control">Load MIDI
+            <input data-ui="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
+          </label>
+          <div class="file-fields">
+            <label hidden>Track
+              <select data-ui="track"></select>
+            </label>
+            <label hidden><span data-ui="phrase-label">Phrase</span>
+              <input data-ui="phrase" type="number" aria-label="Phrase number" min="1" step="1" value="1">
+            </label>
+          </div>
+          <p data-ui="error" class="error" role="alert" hidden></p>
+        </section>
+
+        <section class="panel controls transport-panel" aria-labelledby="phase-heading">
+          <div class="section-heading">
+            <h2 id="phase-heading">Phase flip</h2>
+            <output data-ui="flip-value" for="rydberg-flip-point"></output>
+          </div>
+          <label for="rydberg-flip-point" class="sr-only">Phase flip timing</label>
+          <input id="rydberg-flip-point" data-ui="flip" type="range" min="0" max="1000" step="1" value="500">
+          <div class="timeline" data-ui="timeline" aria-hidden="true"></div>
+          <div class="timeline-labels subtle"><span>Start</span><span>Ending readout</span></div>
+          <div class="transport">
+            <button data-ui="play" class="primary" type="button">Play phrase</button>
+            <button data-ui="live" type="button">Play live</button>
+            <button data-ui="flip-now" class="flip-action" type="button" disabled>Flip now</button>
+          </div>
+          <label class="check">
+            <input data-ui="dephase" type="checkbox">
+            Dephase at flip
+          </label>
+          <div class="ending" aria-live="polite">
+            <output data-ui="ending"></output>
+            <span data-ui="rest" class="subtle"></span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel guide" id="how-it-works" aria-labelledby="guide-heading">
+      <h2 id="guide-heading">How it works</h2>
+      <p><strong>Atom positions decide which chords are possible. Quantum evolution decides how likely each chord is.</strong></p>
+      <div class="guide-steps">
+        <div class="guide-step">
+          <h3>Positions define the allowed chords</h3>
+          <p>Load a MIDI track or use the demo. Each phrase spans up to eight beats, with one atom per pitch and up to 24 atoms. C4 and C5 can move independently.</p>
+          <p>Write the array state as a bit string <math><mi>b</mi><mo>=</mo><mo>(</mo><msub><mi>b</mi><mn>1</mn></msub><mo>,</mo><mo>…</mo><mo>,</mo><msub><mi>b</mi><mi>N</mi></msub><mo>)</mo></math>. A bit of <math><msub><mi>b</mi><mi>i</mi></msub><mo>=</mo><mn>1</mn></math> selects that pitch. Two atoms are linked when their distance is below the blockade radius. A linked pair cannot both be selected.</p>
+          <div class="equations">
+            <math display="block" aria-label="If the distance between atoms i and j is below the blockade radius, the product of their bits is zero">
+              <msub><mi>d</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>
+              <mo>&lt;</mo>
+              <msub><mi>R</mi><mi>b</mi></msub>
+              <mo>⇒</mo>
+              <msub><mi>b</mi><mi>i</mi></msub><msub><mi>b</mi><mi>j</mi></msub><mo>=</mo><mn>0</mn>
+            </math>
+          </div>
+          <p>If C4 and E4 are linked, their allowed states are <code>00</code>, <code>10</code>, and <code>01</code>. Drag them far enough apart and <code>11</code> becomes possible, so both notes can sound together. The default eight-atom layout has 21 allowed configurations out of <math><msup><mn>2</mn><mn>8</mn></msup><mo>=</mo><mn>256</mn></math>.</p>
+        </div>
+        <div class="guide-step">
+          <h3>The drive evolves amplitudes over the allowed chords</h3>
+          <p>Let <math><mi>A</mi></math> connect two allowed configurations whenever they differ by exactly one note. Let <math><mi>u</mi></math> be the fraction of the phrase elapsed, and let <math><mi>γ</mi></math> set the drive strength. Before a phase flip, the array evolves from the all-off state as follows.</p>
+          <div class="equations">
+            <math display="block" aria-label="The state at u is the exponential of negative i gamma u A acting on the all-off state">
+              <mo>|</mo><mi>ψ</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>⟩</mo><mo>=</mo>
+              <msup><mi mathvariant="normal">e</mi><mrow><mo>−</mo><mi>i</mi><mi>γ</mi><mi>u</mi><mi>A</mi></mrow></msup>
+              <mo>|</mo><mi mathvariant="bold">0</mi><mo>⟩</mo>
+            </math>
+            <math display="block" aria-label="The probability of bit string b at u is the squared magnitude of its amplitude">
+              <mi>P</mi><mo>(</mo><mi>b</mi><mo>∣</mo><mi>u</mi><mo>)</mo><mo>=</mo>
+              <msup><mrow><mo>|</mo><mo>⟨</mo><mi>b</mi><mo>∣</mo><mi>ψ</mi><mo>(</mo><mi>u</mi><mo>)</mo><mo>⟩</mo><mo>|</mo></mrow><mn>2</mn></msup>
+            </math>
+          </div>
+          <p>At each half-beat the game samples one whole bit string and plays the selected pitches that are active in the MIDI. The ending readout uses the full set of pitches on the board.</p>
+        </div>
+        <div class="guide-step">
+          <h3>A phase flip can undo the evolution</h3>
+          <p>A 180° flip changes the sign of the drive. If you flip at fraction <math><mi>f</mi></math>, the array evolves forward for <math><mi>f</mi></math> and backward for <math><mn>1</mn><mo>−</mo><mi>f</mi></math>. The two evolutions combine at the ending.</p>
+          <div class="equations">
+            <math display="block" aria-label="Ending evolution equals the backward evolution for one minus f times the forward evolution for f, leaving a signed duration of two f minus one">
+              <mtable columnalign="right left" columnspacing="0.35em">
+                <mtr>
+                  <mtd><msub><mi>U</mi><mtext>end</mtext></msub></mtd>
+                  <mtd>
+                    <mo>=</mo>
+                    <msup><mi mathvariant="normal">e</mi><mrow><mo>+</mo><mi>i</mi><mi>γ</mi><mo>(</mo><mn>1</mn><mo>−</mo><mi>f</mi><mo>)</mo><mi>A</mi></mrow></msup>
+                    <msup><mi mathvariant="normal">e</mi><mrow><mo>−</mo><mi>i</mi><mi>γ</mi><mi>f</mi><mi>A</mi></mrow></msup>
+                  </mtd>
+                </mtr>
+                <mtr>
+                  <mtd></mtd>
+                  <mtd>
+                    <mo>=</mo>
+                    <msup><mi mathvariant="normal">e</mi><mrow><mo>−</mo><mi>i</mi><mi>γ</mi><mo>(</mo><mn>2</mn><mi>f</mi><mo>−</mo><mn>1</mn><mo>)</mo><mi>A</mi></mrow></msup>
+                  </mtd>
+                </mtr>
+              </mtable>
+            </math>
+          </div>
+          <p>At <math><mi>f</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></math>, the exponent is zero. The two halves undo each other, so every atom returns to off and the ending is a rest.</p>
+          <p><strong>Dephase at flip</strong> erases the relative phases while preserving the probabilities <math><msub><mi>p</mi><mi>b</mi></msub></math> at the flip. When you flip halfway, each configuration <math><mi>b</mi></math> occurs with probability <math><msub><mi>p</mi><mi>b</mi></msub></math> and then returns to the all-off state with that same probability. This gives the total probability of a rest.</p>
+          <div class="equations">
+            <math display="block" aria-label="The dephased rest probability at a halfway flip is the sum over bit strings b of p b squared">
+              <msub><mi>P</mi><mtext>rest</mtext></msub><mo>=</mo>
+              <munder><mo>∑</mo><mi>b</mi></munder>
+              <msup><msub><mi>p</mi><mi>b</mi></msub><mn>2</mn></msup>
+            </math>
+          </div>
+          <table class="guide-table">
+            <caption>Ending probabilities for the default demo layout</caption>
+            <thead>
+              <tr><th scope="col">Phase flip</th><th scope="col">Chance of a rest</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">25%, coherent</th><td>0.21%</td></tr>
+              <tr><th scope="row">50%, coherent</th><td><strong>100%</strong></td></tr>
+              <tr><th scope="row">50%, dephased</th><td><strong>6%</strong></td></tr>
+            </tbody>
+          </table>
+          <p>Use <strong>Reset demo</strong> and try a 50% flip with <strong>Dephase at flip</strong> off, then on. Both versions have the same odds for every chord at the moment of the flip. The ending changes because the second half can use the relative phases to reconstruct the starting state.</p>
+        </div>
+        <div class="guide-step">
+          <h3>Play and repeat</h3>
+          <p><strong>Play phrase</strong> uses the slider timing. In <strong>Play live</strong>, press <strong>Flip now</strong> while listening. Turn on <strong>Loop phrase</strong> at the top to repeat the phrase and its ending. Live mode lets you flip again on each pass.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

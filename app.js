@@ -1,0 +1,647 @@
+(() => {
+  const { gridPoints, distance, blockade, buildPhysics, readout, restChance } = globalThis.RydbergPhysics;
+  const root = document.getElementById('rydberg-music-game');
+  const ui = Object.fromEntries([...root.querySelectorAll('[data-ui]')].map(element => [element.dataset.ui, element]));
+  const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const noteName = pitch => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const phraseBeats = 8;
+  const maxFileSize = 16 * 1024 * 1024;
+  const maxAtoms = 24;
+  const demoNotes = [[48, 60, 64], [55, 60, 64, 67], [55, 62, 67, 71], [55, 60, 64, 69], [48, 60, 67], [55, 64, 67, 71], [48, 60, 64, 69], [55, 62, 67, 71]]
+    .flatMap((chord, beat) => chord.map(pitch => ({ pitch, velocity: pitch < 60 ? 72 : 95, start: beat * 480, end: (beat + 1) * 480 })));
+  const demo = { division: 480, tracks: [{ name: 'Demo phrase', notes: demoNotes, end: 3840 }], tempos: [{ tick: 0, tempo: 430000 }] };
+  const freshSetup = () => ({ positions: new Map(), added: new Set(), removed: new Set() });
+  const isPitch = pitch => Number.isInteger(pitch) && pitch >= 0 && pitch <= 127;
+  let song = demo;
+  let phrase;
+  let demoSetup = freshSetup();
+  let setup = demoSetup;
+  let selected;
+  let atoms = [];
+  let beats = [];
+  let marker;
+  let physics;
+  let drag;
+  let audio;
+  let run;
+  let fileRequest = 0;
+
+  function parseMidi(buffer) {
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    const textDecoder = new TextDecoder();
+    const tag = offset => String.fromCharCode(...bytes.subarray(offset, offset + 4));
+    const invalid = () => new Error('This MIDI file is incomplete or has invalid event data.');
+    if (bytes.length < 14 || tag(0) !== 'MThd') throw new Error('Choose a Standard MIDI file (.mid or .midi).');
+    const headerSize = view.getUint32(4);
+    const format = view.getUint16(8);
+    const trackCount = view.getUint16(10);
+    const division = view.getUint16(12);
+    if (headerSize < 6 || headerSize + 8 > bytes.length || trackCount === 0) throw invalid();
+    if (format > 1 || !division || division & 0x8000) throw new Error('Choose a beat-based MIDI file in format 0 or 1.');
+    const tempos = [{ tick: 0, tempo: 500000 }];
+    const tracks = [];
+    let offset = 8 + headerSize;
+    let seenTracks = 0;
+
+    while (seenTracks < trackCount) {
+      if (offset + 8 > bytes.length) throw invalid();
+      const chunk = tag(offset);
+      let cursor = offset + 8;
+      const end = cursor + view.getUint32(offset + 4);
+      if (end > bytes.length) throw invalid();
+      offset = end;
+      if (chunk !== 'MTrk') continue;
+      seenTracks++;
+      let name = '';
+      let tick = 0;
+      let running = 0;
+      const notes = [];
+      const held = new Map();
+      const pedal = Array(16).fill(false);
+      const sustained = Array.from({ length: 16 }, () => []);
+      const byte = () => {
+        if (cursor >= end) throw invalid();
+        return bytes[cursor++];
+      };
+      const dataByte = () => {
+        const value = byte();
+        if (value >= 128) throw invalid();
+        return value;
+      };
+      const variable = () => {
+        let value = 0;
+        for (let group = 0; group < 4; group++) {
+          const part = byte();
+          value = value * 128 + (part & 127);
+          if (part < 128) return value;
+        }
+        throw invalid();
+      };
+      const closeNotes = (openNotes, at) => {
+        for (const note of openNotes) {
+          if (at > note.start) notes.push({ ...note, end: at });
+        }
+      };
+
+      while (cursor < end) {
+        tick += variable();
+        if (!Number.isSafeInteger(tick)) throw invalid();
+        let status = bytes[cursor];
+        if (status < 128) {
+          if (!running) throw invalid();
+          status = running;
+        } else {
+          byte();
+        }
+        if (status >= 240) {
+          running = 0;
+          if (![240, 247, 255].includes(status)) throw invalid();
+          const meta = status === 255 ? byte() : -1;
+          const length = variable();
+          if (cursor + length > end) throw invalid();
+          if (meta === 0x2f) break;
+          if (meta === 3 && !name) name = textDecoder.decode(bytes.subarray(cursor, cursor + Math.min(length, 160))).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+          if (meta === 0x51 && length === 3) {
+            const tempo = (bytes[cursor] << 16) + (bytes[cursor + 1] << 8) + bytes[cursor + 2];
+            if (tempo > 0) tempos.push({ tick, tempo });
+          }
+          cursor += length;
+          continue;
+        }
+        running = status;
+        const command = status >> 4;
+        const channel = status & 15;
+        const first = dataByte();
+        const second = command === 12 || command === 13 ? 0 : dataByte();
+        if (channel === 9) continue;
+        const key = channel * 128 + first;
+        if (command === 9 && second > 0) {
+          const queue = held.get(key) || [];
+          queue.push({ pitch: first, velocity: second, start: tick });
+          held.set(key, queue);
+        } else if (command === 8 || command === 9) {
+          const queue = held.get(key);
+          const note = queue?.shift();
+          if (!queue?.length) held.delete(key);
+          if (!note) continue;
+          if (pedal[channel]) sustained[channel].push(note);
+          else closeNotes([note], tick);
+        } else if (command === 11 && first === 64) {
+          pedal[channel] = second >= 64;
+          if (!pedal[channel]) {
+            closeNotes(sustained[channel], tick);
+            sustained[channel].length = 0;
+          }
+        }
+      }
+      for (const queue of held.values()) closeNotes(queue, tick);
+      for (const queue of sustained) closeNotes(queue, tick);
+      if (!notes.length) continue;
+      notes.sort((left, right) => left.start - right.start || left.pitch - right.pitch);
+      tracks.push({ name: name || `Track ${seenTracks}`, notes, end: notes.reduce((last, note) => Math.max(last, note.end), 0) });
+    }
+    if (!tracks.length) throw new Error('This file has no playable melodic MIDI notes.');
+    return { tracks, tempos, division };
+  }
+
+  function tempoClock(tempos, division) {
+    const segments = [];
+    let previous = { tick: 0, tempo: 500000, seconds: 0 };
+    for (const change of [...tempos].sort((a, b) => a.tick - b.tick)) {
+      previous = { ...change, seconds: previous.seconds + ((change.tick - previous.tick) * previous.tempo) / (division * 1e6) };
+      segments.push(previous);
+    }
+    return tick => {
+      let low = 0;
+      let high = segments.length;
+      while (high - low > 1) {
+        const middle = (low + high) >> 1;
+        if (segments[middle].tick <= tick) low = middle;
+        else high = middle;
+      }
+      const segment = segments[low];
+      return segment.seconds + ((tick - segment.tick) * segment.tempo) / (division * 1e6);
+    };
+  }
+
+  function makePhrase({ division, tempos }, track, number, { added, removed }) {
+    const start = (number - 1) * phraseBeats * division;
+    const end = Math.min(start + phraseBeats * division, track.end);
+    const clock = tempoClock(tempos, division);
+    const startTime = clock(start);
+    const seconds = clock(end) - startTime;
+    const notes = track.notes.filter(note => note.start < end && note.end > start);
+    const weights = new Map();
+    for (const note of notes) {
+      const duration = Math.min(end, note.end) - Math.max(start, note.start);
+      weights.set(note.pitch, (weights.get(note.pitch) || 0) + duration * note.velocity);
+    }
+    const sourcePitches = [...weights.keys()].sort((a, b) => weights.get(b) - weights.get(a));
+    const pitches = [...new Set([...added, ...sourcePitches.slice(0, maxAtoms)])]
+      .filter(pitch => !removed.has(pitch)).slice(0, maxAtoms).sort((a, b) => a - b);
+    const pitchIndexes = new Map(pitches.map((pitch, index) => [pitch, index]));
+    const extraPitches = pitches.filter(pitch => added.has(pitch) && !weights.has(pitch));
+    const activeNotes = notes.filter(note => pitchIndexes.has(note.pitch));
+    const slots = [];
+    for (let tick = start; tick < end; tick += division / 2) {
+      const until = Math.min(end, tick + division / 2);
+      const time = clock(tick) - startTime;
+      const endsAt = clock(until) - startTime;
+      const voices = activeNotes.filter(note => note.start < until && note.end > tick).map(note => {
+        const onset = clock(Math.max(note.start, tick)) - startTime;
+        const off = clock(Math.min(note.end, until)) - startTime;
+        return { pitch: note.pitch, velocity: note.velocity, time: onset, duration: off - onset };
+      });
+      for (const pitch of extraPitches) voices.push({ pitch, velocity: 65, time, duration: endsAt - time });
+      slots.push({ time, voices, beat: Math.floor((tick - start) / division) });
+    }
+    const endingDuration = clamp(clock(end + division) - clock(end), .24, .9);
+    const ending = { time: seconds, voices: pitches.map(pitch => ({ pitch, velocity: 84, time: seconds, duration: endingDuration })) };
+    slots.push(ending);
+    const overflow = Math.max(0, sourcePitches.length - maxAtoms);
+    return { pitches, pitchIndexes, overflow, slots, seconds, number, endingDuration };
+  }
+
+  function placePitches(pitches) {
+    const primary = gridPoints(pitches.length);
+    const candidates = [...gridPoints(maxAtoms)];
+    for (let y = 12; y <= 88; y += 4) {
+      for (let x = 9; x <= 91; x += 4) candidates.push({ x, y });
+    }
+    const used = [];
+    const missing = [];
+    pitches.forEach((pitch, index) => {
+      const saved = setup.positions.get(pitch);
+      if (saved && used.every(point => distance(saved, point) >= 7)) used.push(saved);
+      else missing.push({ pitch, target: primary[index] });
+    });
+    for (const { pitch, target } of missing) {
+      const options = [target, ...candidates];
+      const next = options.find(candidate => used.every(point => distance(candidate, point) >= 12)) ??
+        options.reduce((best, candidate) => {
+          const clearance = point => Math.min(...used.map(other => distance(point, other)));
+          return clearance(candidate) > clearance(best) ? candidate : best;
+        }, target);
+      setup.positions.set(pitch, next);
+      used.push(next);
+    }
+  }
+
+  function arrayReadout(time, flipPoint, dephased, shot) {
+    return physics.components.reduce((array, { sites, model }) => {
+      const salt = sites[0] * 97;
+      const mask = readout(model, time, flipPoint, dephased,
+        randomFor(shot + salt, phrase.number), randomFor(phrase.slots.length + salt, phrase.number));
+      return sites.reduce((current, site, local) => current | ((mask & (1 << local)) ? 1 << site : 0), array);
+    }, 0);
+  }
+
+  function randomFor(index, number) {
+    let seed = Math.imul(index + 57, 0x9e3779b1) ^ Math.imul(number, 0x85ebca6b);
+    seed = Math.imul(seed ^ (seed >>> 16), 0x7feb352d);
+    seed = Math.imul(seed ^ (seed >>> 15), 0x846ca68b);
+    return ((seed ^ (seed >>> 16)) >>> 0) / 4294967296;
+  }
+
+  const selectedFlip = () => Number(ui.flip.value) / 1000;
+
+  function markPhase(point) {
+    if (!marker) return;
+    marker.hidden = point === null;
+    if (point === null) {
+      ui['flip-value'].textContent = run?.live ? 'Waiting for live flip' : 'No flip';
+      return;
+    }
+    marker.style.left = `${point * 100}%`;
+    ui['flip-value'].textContent = `${Number((point * 100).toFixed(1))}%`;
+    ui.flip.setAttribute('aria-valuetext', `${Number((point * 100).toFixed(1))} percent into the phrase`);
+  }
+
+  function drawEnding(flipPoint = selectedFlip(), dephased = ui.dephase.checked) {
+    markPhase(flipPoint);
+    if (!phrase.pitches.length || !physics.components) {
+      ui.ending.textContent = phrase.pitches.length ? 'Ending unavailable for this layout' : 'No active notes in this phrase';
+      ui.rest.textContent = '';
+      return;
+    }
+    const last = phrase.slots.length - 1;
+    const mask = arrayReadout(1, flipPoint, dephased, last);
+    const pitches = phrase.pitches.filter((_, index) => mask & (1 << index)).map(noteName);
+    ui.ending.textContent = pitches.length ? `Ending · ${pitches.join(' + ')}` : 'Ending · Rest';
+    const rest = physics.components.reduce((joint, { model }) => joint * restChance(model, flipPoint, dephased), 1);
+    ui.rest.textContent = `${Math.round(clamp(rest, 0, 1) * 100)}% chance of a rest`;
+  }
+
+  function drawBoard() {
+    const points = phrase.pitches.map(pitch => setup.positions.get(pitch));
+    const graph = blockade(points);
+    const graphKey = graph.blocked.join(',');
+    atoms.forEach((atom, index) => {
+      const { x, y } = points[index];
+      atom.style.left = `${x}%`;
+      atom.style.top = `${y}%`;
+    });
+    ui.links.innerHTML = graph.bonds.map(([a, b]) => {
+      const left = points[a];
+      const right = points[b];
+      return `<line x1="${left.x}" y1="${left.y}" x2="${right.x}" y2="${right.y}" vector-effect="non-scaling-stroke"></line>`;
+    }).join('');
+    if (physics?.key === graphKey) return;
+    physics = { key: graphKey, components: buildPhysics(graph.blocked) };
+    const pairs = graph.bonds.map(([a, b]) => `${noteName(phrase.pitches[a])} with ${noteName(phrase.pitches[b])}`);
+    const total = pairs.length;
+    ui.bonds.textContent = total ? `${total} blocked ${total === 1 ? 'pair' : 'pairs'} · linked notes cannot sound together` : 'No blocked pairs';
+    ui.bonds.setAttribute('aria-label', total ? `${ui.bonds.textContent}. ${pairs.join(', ')}.` : ui.bonds.textContent);
+    const limited = !physics.components;
+    ui.play.disabled = ui.live.disabled = limited || !phrase.pitches.length;
+    ui['layout-status'].hidden = !limited;
+    ui['layout-status'].textContent = limited ? 'Too many configurations in one linked group. Split the group or move more atoms into blockade range to play this layout.' : '';
+    drawEnding();
+  }
+
+  function moveAtom(pitch, x, y) {
+    const point = { x: clamp(x, 8, 92), y: clamp(y, 11, 89) };
+    if (phrase.pitches.some(other => other !== pitch && distance(point, setup.positions.get(other)) < 7)) return;
+    setup.positions.set(pitch, point);
+    drawBoard();
+  }
+
+  function selectAtom(pitch) {
+    selected = pitch;
+    atoms.forEach((atom, index) => atom.setAttribute('aria-pressed', String(phrase.pitches[index] === selected)));
+    ui['remove-atom'].disabled = selected === undefined;
+    ui['remove-atom'].textContent = selected === undefined ? 'Remove atom' : `Remove ${noteName(selected)}`;
+  }
+
+  function makeAtom(pitch) {
+    const atom = document.createElement('button');
+    atom.type = 'button';
+    atom.className = 'atom';
+    atom.setAttribute('aria-label', `Move ${noteName(pitch)} atom`);
+    atom.textContent = noteName(pitch);
+    atom.addEventListener('click', () => selectAtom(pitch));
+    atom.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || drag) return;
+      stop();
+      selectAtom(pitch);
+      const point = setup.positions.get(pitch);
+      const board = ui.board.getBoundingClientRect();
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, point, board };
+      atom.setPointerCapture(event.pointerId);
+    });
+    atom.addEventListener('pointermove', event => {
+      if (drag?.id !== event.pointerId) return;
+      const { x, y, point, board } = drag;
+      moveAtom(pitch, point.x + 100 * (event.clientX - x) / board.width, point.y + 100 * (event.clientY - y) / board.height);
+    });
+    const release = event => {
+      if (drag?.id !== event.pointerId) return;
+      drag = undefined;
+      save();
+    };
+    atom.addEventListener('lostpointercapture', release);
+    atom.addEventListener('keydown', event => {
+      const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      const step = steps[event.key];
+      if (!step) return;
+      event.preventDefault();
+      stop();
+      selectAtom(pitch);
+      const point = setup.positions.get(pitch);
+      moveAtom(pitch, point.x + step[0] * 2.5, point.y + step[1] * 5);
+      save();
+    });
+    return atom;
+  }
+
+  function showPitchControls() {
+    const previous = ui.pitch.value === '' ? null : Number(ui.pitch.value);
+    const choices = Array.from({ length: 128 }, (_, pitch) => pitch).filter(pitch => !phrase.pitchIndexes.has(pitch));
+    ui.pitch.replaceChildren(...choices.map(pitch => new Option(noteName(pitch), pitch)));
+    const nearest = choices.reduce((best, pitch) => Math.abs(pitch - 60) < Math.abs(best - 60) ? pitch : best, choices[0]);
+    ui.pitch.value = choices.includes(previous) ? previous : nearest;
+    const count = phrase.pitches.length;
+    ui.pitch.disabled = ui['add-atom'].disabled = count >= maxAtoms;
+    ui['atom-count'].textContent = `${count} / ${maxAtoms} atoms`;
+    selectAtom(phrase.pitchIndexes.has(selected) ? selected : undefined);
+  }
+
+  function showPhrase() {
+    stop();
+    const track = song.tracks[Number(ui.track.value) || 0];
+    const count = Math.ceil(track.end / (song.division * phraseBeats));
+    const number = clamp(Math.trunc(Number(ui.phrase.value)) || 1, 1, count);
+    ui.phrase.max = count;
+    ui.phrase.value = number;
+    ui['phrase-label'].textContent = `Phrase (${count} total)`;
+    phrase = makePhrase(song, track, number, setup);
+    placePitches(phrase.pitches);
+    for (const atom of atoms) atom.remove();
+    atoms = phrase.pitches.map(makeAtom);
+    ui.board.append(...atoms);
+    showPitchControls();
+    physics = undefined;
+    ui.timeline.replaceChildren();
+    beats = phrase.slots.filter((slot, index) => index < phrase.slots.length - 1 && index % 2 === 0).map(slot => {
+      const item = document.createElement('span');
+      item.className = 'beat';
+      return { time: slot.time, item };
+    });
+    beats.forEach(({ time, item }, index) => {
+      const next = beats[index + 1]?.time ?? phrase.seconds;
+      item.style.flexGrow = (next - time) / phrase.seconds;
+      ui.timeline.append(item);
+    });
+    marker = document.createElement('span');
+    marker.className = 'phase-marker';
+    ui.timeline.append(marker);
+    const limitedPitches = phrase.overflow ? ` · ${phrase.overflow} beyond the ${maxAtoms}-atom limit` : '';
+    ui.source.textContent = song === demo ? 'Demo phrase · 8 beats' : `${song.fileName}${limitedPitches}`;
+    drawBoard();
+  }
+
+  function setSong(target) {
+    stop();
+    song = target;
+    setup = target === demo ? demoSetup : freshSetup();
+    selected = undefined;
+    ui.track.replaceChildren(...song.tracks.map((track, index) => new Option(track.name, index)));
+    ui.track.parentElement.hidden = song === demo || song.tracks.length === 1;
+    ui.phrase.parentElement.hidden = song === demo;
+    ui.demo.textContent = song === demo ? 'Reset demo' : 'Use demo';
+    ui.phrase.value = 1;
+    showPhrase();
+  }
+
+  function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('rydberg-sequencer-v1'));
+      if (Number.isFinite(saved?.flip)) ui.flip.value = clamp(saved.flip, 0, 1000);
+      ui.dephase.checked = saved?.dephase === true;
+      ui.loop.checked = saved?.loop === true;
+      if (Array.isArray(saved?.added)) demoSetup.added = new Set(saved.added.filter(isPitch).slice(0, maxAtoms));
+      if (Array.isArray(saved?.removed)) demoSetup.removed = new Set(saved.removed.filter(isPitch));
+      for (const [key, point] of Object.entries(saved?.positions || {})) {
+        if (isPitch(+key) && Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
+          demoSetup.positions.set(+key, { x: clamp(point.x, 8, 92), y: clamp(point.y, 11, 89) });
+        }
+      }
+    } catch {
+      // The sequencer is also usable in browsers with storage disabled.
+    }
+    setSong(demo);
+  }
+
+  function save() {
+    try {
+      localStorage.setItem('rydberg-sequencer-v1', JSON.stringify({
+        flip: Number(ui.flip.value), dephase: ui.dephase.checked, loop: ui.loop.checked,
+        positions: Object.fromEntries(demoSetup.positions), added: [...demoSetup.added], removed: [...demoSetup.removed],
+      }));
+    } catch {
+      // Playback and MIDI loading do not require browser storage.
+    }
+  }
+
+  function showError(message) {
+    ui.error.textContent = message;
+    ui.error.hidden = !message;
+  }
+
+  function synth(output, start, end, { pitch, velocity }, count) {
+    const oscillator = audio.createOscillator();
+    const envelope = audio.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+    const duration = end - start;
+    const peak = .16 * (velocity / 127) / Math.sqrt(count);
+    envelope.gain.setValueAtTime(0, start);
+    envelope.gain.linearRampToValueAtTime(peak, start + Math.min(.009, duration * .24));
+    envelope.gain.setValueAtTime(peak * .62, start + duration * .55);
+    envelope.gain.linearRampToValueAtTime(0, end);
+    oscillator.connect(envelope).connect(output);
+    oscillator.start(start);
+    oscillator.stop(end);
+  }
+
+  function clearSound() {
+    atoms.forEach(atom => atom.classList.remove('sounding'));
+    beats.forEach(({ item }) => item.classList.remove('elapsed'));
+  }
+
+  function stop(complete = false) {
+    if (!run) return;
+    const ended = run;
+    run = undefined;
+    clearInterval(ended.timer);
+    cancelAnimationFrame(ended.frame);
+    ended.output?.disconnect();
+    ui.play.textContent = 'Play phrase';
+    ui.live.textContent = 'Play live';
+    ui['flip-now'].disabled = true;
+    ui.flip.disabled = ui.dephase.disabled = false;
+    clearSound();
+    if (phrase && physics) {
+      if (complete) drawEnding(ended.flipPoint, ended.dephased);
+      else drawEnding();
+    }
+  }
+
+  function schedule(take) {
+    const now = audio.currentTime;
+    const endOfPass = take.start + take.duration;
+    if (now >= endOfPass) {
+      if (!ui.loop.checked) {
+        stop(true);
+        return;
+      }
+      // Keep the repeat on the audio clock even when a timer runs late.
+      take.start = endOfPass + Math.floor((now - endOfPass) / take.duration) * take.duration;
+      take.next = 0;
+      for (const slot of take.scheduled) slot.bus.disconnect();
+      take.scheduled.length = 0;
+      if (take.live) {
+        take.flipPoint = null;
+        ui['flip-now'].disabled = now >= take.start + phrase.seconds;
+        drawEnding(take.flipPoint, take.dephased);
+      }
+    }
+    const slots = phrase.slots;
+    while (take.next < slots.length && take.start + slots[take.next].time <= now + .065) {
+      const index = take.next++;
+      const slot = slots[index];
+      const time = take.start + slot.time;
+      const mask = arrayReadout(slot.time / phrase.seconds, take.flipPoint, take.dephased, index);
+      const voices = slot.voices.filter(voice => mask & (1 << phrase.pitchIndexes.get(voice.pitch)));
+      const bus = audio.createGain();
+      bus.connect(take.output);
+      take.scheduled.push({ index, time, voices, bus });
+      for (const voice of voices) {
+        const start = Math.max(now + .003, take.start + voice.time);
+        const end = take.start + voice.time + voice.duration;
+        if (end - start > .004) synth(bus, start, end, voice, voices.length);
+      }
+    }
+  }
+
+  function animate(take) {
+    if (run !== take) return;
+    const elapsed = audio.currentTime - take.start;
+    const slot = take.scheduled.findLast(item => item.time <= audio.currentTime);
+    atoms.forEach((atom, index) => atom.classList.toggle('sounding', !!slot?.voices.some(voice => voice.pitch === phrase.pitches[index] && voice.time <= elapsed && elapsed < voice.time + voice.duration)));
+    beats.forEach(({ item, time }) => item.classList.toggle('elapsed', time <= elapsed));
+    if (take.live && elapsed >= phrase.seconds) ui['flip-now'].disabled = true;
+    take.frame = requestAnimationFrame(() => animate(take));
+  }
+
+  async function play(live) {
+    const wasPlaying = run?.live === live;
+    stop();
+    if (wasPlaying || !phrase.pitches.length || !physics.components) return;
+    const take = {
+      live,
+      flipPoint: live ? null : selectedFlip(),
+      dephased: ui.dephase.checked,
+      duration: phrase.seconds + phrase.endingDuration,
+      next: 0,
+      scheduled: [],
+    };
+    run = take;
+    showError('');
+    try {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      audio ||= new Context();
+      await audio.resume();
+      if (run !== take) return;
+      take.output = audio.createGain();
+      take.output.connect(audio.destination);
+      take.start = audio.currentTime + .12;
+      ui[live ? 'live' : 'play'].textContent = 'Stop';
+      ui.flip.disabled = ui.dephase.disabled = true;
+      ui['flip-now'].disabled = !live;
+      drawEnding(take.flipPoint, take.dephased);
+      schedule(take);
+      take.timer = setInterval(() => schedule(take), 22);
+      animate(take);
+    } catch {
+      if (run !== take) return;
+      stop();
+      showError('Audio playback failed. Try pressing Play again.');
+    }
+  }
+
+  function flipNow() {
+    const take = run;
+    if (!take?.live || take.flipPoint !== null || !Number.isFinite(take.start)) return;
+    const now = audio.currentTime;
+    if (now >= take.start + phrase.seconds) return;
+    take.flipPoint = clamp((now - take.start) / phrase.seconds, 0, 1);
+    ui.flip.value = Math.round(take.flipPoint * 1000);
+    ui['flip-now'].disabled = true;
+    const future = take.scheduled.findIndex(item => item.time >= now);
+    if (future !== -1) {
+      const queued = take.scheduled.splice(future);
+      take.next = queued[0].index;
+      for (const item of queued) item.bus.disconnect();
+    }
+    schedule(take);
+    drawEnding(take.flipPoint, take.dephased);
+    save();
+  }
+
+  ui.file.addEventListener('change', async () => {
+    const file = ui.file.files[0];
+    if (!file) return;
+    const request = ++fileRequest;
+    stop();
+    showError('');
+    try {
+      if (file.size > maxFileSize) throw new Error('Choose a MIDI file under 16 MB.');
+      const buffer = await file.arrayBuffer();
+      if (request !== fileRequest) return;
+      setSong({ ...parseMidi(buffer), fileName: file.name });
+    } catch (error) {
+      if (request !== fileRequest) return;
+      showError(error.message || 'The MIDI file could not be opened.');
+      ui.file.value = '';
+    }
+  });
+  ui.demo.addEventListener('click', () => {
+    fileRequest++;
+    ui.file.value = '';
+    showError('');
+    if (song === demo) demoSetup = freshSetup();
+    setSong(demo);
+    save();
+  });
+  ui['add-atom'].addEventListener('click', () => {
+    const pitch = Number(ui.pitch.value);
+    if (!isPitch(pitch) || phrase.pitches.length >= maxAtoms || phrase.pitchIndexes.has(pitch)) return;
+    setup.removed.delete(pitch);
+    setup.added.add(pitch);
+    selected = pitch;
+    showPhrase();
+    save();
+  });
+  ui['remove-atom'].addEventListener('click', () => {
+    if (selected === undefined) return;
+    setup.added.delete(selected);
+    setup.removed.add(selected);
+    selected = undefined;
+    showPhrase();
+    ui.pitch.focus();
+    save();
+  });
+  ui.track.addEventListener('change', () => { ui.phrase.value = 1; showPhrase(); });
+  ui.phrase.addEventListener('change', showPhrase);
+  ui.flip.addEventListener('input', () => drawEnding());
+  ui.flip.addEventListener('change', save);
+  ui.loop.addEventListener('change', save);
+  ui.dephase.addEventListener('change', () => { drawEnding(); save(); });
+  ui.play.addEventListener('click', () => play(false));
+  ui.live.addEventListener('click', () => play(true));
+  ui['flip-now'].addEventListener('click', flipNow);
+  restore();
+})();
