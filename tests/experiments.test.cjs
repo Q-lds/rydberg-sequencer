@@ -24,7 +24,7 @@ test('the scar preset loads a valid alternating open chain and reproduces the Py
     (i > 0 ? 1 << (i - 1) : 0) | (i < 9 ? 1 << (i + 1) : 0)));
   const [{ model }] = buildPhysics(blocked, evolution, { omegaT });
   await app.ui.play.fire('click');
-  const start = app.trajectories.at(-1);
+  const start = app.trajectories[0];
   const mask = start.initialMask;
   assert.equal(mask, 0b0101010101);
   assert.equal(start.masks[0], mask);

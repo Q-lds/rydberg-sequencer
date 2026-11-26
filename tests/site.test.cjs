@@ -19,13 +19,15 @@ test('the Pages bundle has all runtime assets, original MIDI bytes, and valid re
   const html = fs.readFileSync(path.join(destination, 'index.html'), 'utf8');
   const base = new URL('https://example.github.io/rydberg-sequencer/');
   const assets = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map(match => match[1]);
-  assert.equal(assets.length, 6);
+  assert.equal(assets.length, 7);
   for (const asset of assets) {
     const url = new URL(asset, base);
     assert.ok(url.pathname.startsWith(base.pathname), `${asset} must work under a repository subpath`);
     assert.ok(fs.statSync(path.join(destination, asset)).isFile());
     assert.deepEqual(fs.readFileSync(path.join(destination, asset)), fs.readFileSync(path.join(root, asset)));
   }
+  assert.deepEqual(fs.readFileSync(path.join(destination, 'autonomous-worker.js')),
+    fs.readFileSync(path.join(root, 'autonomous-worker.js')));
   for (const clip of clips) {
     const relative = `examples/midi/${clip.fileName}`;
     assert.ok(new URL(relative, base).pathname.startsWith(base.pathname));

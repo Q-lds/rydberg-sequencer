@@ -2,6 +2,7 @@
   const { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
     boardMask, freshReadout, weakReadouts, rydbergLayoutIssue, maxControlledAtoms } = globalThis.RydbergPhysics;
   const { clock, experiments, configurationMask } = globalThis.RydbergExperiments;
+  const { randomFor, createCycleRunner } = globalThis.RydbergAutonomous;
   const { clips, encodeMidi } = globalThis.RydbergExamples;
   const root = document.getElementById('rydberg-music-game');
   const ui = Object.fromEntries([...root.querySelectorAll('[data-ui]')].map(element => [element.dataset.ui, element]));
@@ -267,19 +268,12 @@
     }, 0);
   }
 
-  function randomFor(index, number, sampleSeed = 0) {
-    let seed = Math.imul(index + 57, 0x9e3779b1) ^ Math.imul(number, 0x85ebca6b) ^ sampleSeed;
-    seed = Math.imul(seed ^ (seed >>> 16), 0x7feb352d);
-    seed = Math.imul(seed ^ (seed >>> 15), 0x846ca68b);
-    return ((seed ^ (seed >>> 16)) >>> 0) / 4294967296;
-  }
-
   function freshSeed() {
     return (Math.floor(Math.random() * 4294967296) ^ Math.imul(++passSequence, 0x9e3779b9)) >>> 0;
   }
 
-  function preparePass(take, initialMask, initialStates = null) {
-    take.sampleSeed = freshSeed();
+  function preparePass(take, initialMask, initialStates = null, seed = freshSeed()) {
+    take.sampleSeed = seed;
     take.initialMask = initialMask;
     take.initialStates = initialStates;
     take.stateSnapshots = [];
@@ -459,7 +453,15 @@
   }
 
   function trajectoryForTake(take) {
-    return trajectoryFor(take.flipPoint, take.strength, take.sampleSeed, take.initialMask, take.initialStates, !take.chain);
+    return take.cycle ?? trajectoryFor(take.flipPoint, take.strength, take.sampleSeed, take.initialMask, take.initialStates, !take.chain);
+  }
+
+  function prefetchCycle(take, pass, skip = 0) {
+    const future = { pass, seed: freshSeed(), initialStates: take.cycle.finalStates, result: null };
+    take.future = future;
+    take.runner.compute({ times: phrase.times, seed: future.seed, initialMask: 0,
+      initialStates: future.initialStates, skip }).then(result => { future.result = result; })
+      .catch(() => playbackFailure(take));
   }
 
   function reflectMeasurementControls() {
@@ -555,10 +557,9 @@
     previewInitialMask = 0;
     previewInitialStates = null;
     ui['pass-status'].hidden = true;
-    physics = { key: graphKey, bonds: activeBonds,
-      components: buildPhysics(graph.blocked, evolution, {
-        positions: points, tailStrength: selectedTailStrength(), omegaT, detuning, controlCoupling,
-      }) };
+    const options = { positions: points, tailStrength: selectedTailStrength(), omegaT, detuning, controlCoupling };
+    const layout = { blocked: graph.blocked, evolution, options };
+    physics = { key: graphKey, bonds: activeBonds, layout, components: buildPhysics(graph.blocked, evolution, options) };
     const pairs = activeBonds.map(([a, b]) => `${noteName(phrase.pitches[a])} with ${noteName(phrase.pitches[b])}`);
     const total = pairs.length;
     ui.bonds.textContent = fullRydberg ? 'Finite interactions between every pair · all configurations allowed'
@@ -804,6 +805,7 @@
     run = undefined;
     clearInterval(ended.timer);
     cancelAnimationFrame(ended.frame);
+    ended.runner?.close();
     ended.output?.disconnect();
     ui.play.textContent = isAutonomous() ? 'Play' : 'Play phrase';
     ui.live.textContent = 'Play live';
@@ -835,7 +837,8 @@
   }
 
   function timedVoice(take, voice, now, gate, release) {
-    const start = Math.max(now + .003, audioAt(take, voice.time));
+    const tick = audioAt(take, voice.time);
+    const start = take.autonomous ? tick : Math.max(now + .003, tick);
     const noteOff = audioAt(take, voice.time + voice.duration * gate);
     if (noteOff - start <= .004) return null;
     return { ...voice, start, noteOff, end: noteOff + release, gate, release };
@@ -902,14 +905,26 @@
       // Keep the repeat on the audio clock even when a timer runs late.
       const cycles = Math.max(1, Math.floor(sourceAt(take, now) / take.duration));
       let quantumEnding = take.chain ? previous.finalStates : null;
-      if (take.autonomous && cycles > 1) {
+      let seed;
+      if (take.runner) {
+        const target = take.pass + cycles;
+        if (!take.future.result) return;
+        if (take.future.pass !== target) {
+          prefetchCycle(take, target, cycles - 1);
+          return;
+        }
+        take.cycle = take.future.result;
+        seed = take.future.seed;
+      } else if (take.autonomous && cycles > 1) {
         // Silent missed cycles still evolve for the full elapsed physical time.
         quantumEnding = physics.components.map(({ model }, i) => model.advance(quantumEnding[i], cycles - 1));
       }
       take.anchorSource -= cycles * take.duration;
       take.next = 0;
       take.pass += take.autonomous ? cycles : 1;
-      preparePass(take, measuredEnding, quantumEnding);
+      preparePass(take, measuredEnding, quantumEnding, seed);
+      if (take.runner) prefetchCycle(take, take.pass + 1);
+      else if (take.autonomous) trajectoryForTake(take);
       if (take.live) {
         take.flipPoint = null;
         ui['flip-now'].disabled = sourceAt(take, now) >= phrase.seconds;
@@ -930,7 +945,8 @@
       const index = take.next++;
       const slot = slots[index];
       const time = audioAt(take, slot.time);
-      if (take.autonomous && time < now - .045) continue;
+      // Past autonomous ticks are silent rather than bunched up or shifted.
+      if (take.autonomous && time < audio.currentTime - 1e-8) continue;
       const mask = take.strength === null
         ? arrayReadout(slot.time / phrase.seconds, take.flipPoint, take.dephased, index, take.sampleSeed)
         : trajectoryForTake(take).masks[index];
@@ -954,6 +970,12 @@
     beats.forEach(({ item, time }) => item.classList.toggle('elapsed', time <= elapsed));
     if (take.live && elapsed >= phrase.seconds) ui['flip-now'].disabled = true;
     take.frame = requestAnimationFrame(() => animate(take));
+  }
+
+  function playbackFailure(take) {
+    if (run !== take) return;
+    stop();
+    showError('Audio playback failed. Try pressing Play again.');
   }
 
   async function play(live) {
@@ -986,7 +1008,6 @@
       audio ||= new Context();
       await audio.resume();
       if (run !== take) return;
-      take.rate = selectedTempo();
       take.output = audio.createGain();
       take.output.gain.setValueAtTime(selectedVolume(), audio.currentTime);
       take.output.connect(audio.destination);
@@ -996,16 +1017,26 @@
       ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = true;
       ui['control-coupling'].disabled = true;
       preparePass(take, autonomous ? autonomousInitialMask : 0);
-      if (autonomous) trajectoryForTake(take);
+      // Small registers fit well within the audio lookahead. Large ones precompute
+      // the next cycle while the current cycle is still playing.
+      if (autonomous && physics.components.reduce((size, { model }) => size + model.states.length, 0) >= 128) {
+        take.runner = createCycleRunner(physics.layout, physics.components);
+        take.cycle = await take.runner.compute({ times: phrase.times, seed: take.sampleSeed,
+          initialMask: take.initialMask, initialStates: null, skip: 0 });
+        if (run !== take) return;
+        prefetchCycle(take, take.pass + 1);
+      } else if (autonomous) trajectoryForTake(take);
       drawTakeEnding(take);
+      take.rate = selectedTempo();
       take.anchorAudio = audio.currentTime + .12;
       schedule(take);
-      take.timer = setInterval(() => schedule(take), 22);
+      take.timer = setInterval(() => {
+        try { schedule(take); }
+        catch { playbackFailure(take); }
+      }, 22);
       animate(take);
     } catch {
-      if (run !== take) return;
-      stop();
-      showError('Audio playback failed. Try pressing Play again.');
+      playbackFailure(take);
     }
   }
 

@@ -43,7 +43,7 @@ class Element {
   focus() {}
 }
 
-function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '../..') } = {}) {
+function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '../..'), worker } = {}) {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const ui = {};
   for (const match of html.matchAll(/<([a-z][\w-]*)\b([^>]*\bdata-ui="([^"]+)"[^>]*)>/g)) {
@@ -113,6 +113,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     TextDecoder, TextEncoder, AudioContext,
     Math: Object.assign(Object.create(Math), { random }),
+    Worker: worker, location: { protocol: worker ? 'https:' : 'file:' }, setTimeout,
     setInterval(fn) { const id = intervals.size + 1; intervals.set(id, fn); return id; },
     clearInterval: id => intervals.delete(id),
     requestAnimationFrame(fn) { const id = ++animationId; animationFrames.set(id, fn); return id; },
@@ -122,6 +123,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   const context = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(root, 'physics.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'experiments.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'autonomous.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'midi-examples.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'quantum-view.js'), 'utf8'), context);
   const builds = [];
