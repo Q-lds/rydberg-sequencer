@@ -1,0 +1,189 @@
+\documentclass[aps,pra,reprint,longbibliography]{revtex4-2}
+\usepackage{amsmath,amssymb,graphicx,booktabs}
+\usepackage[hidelinks,pdftitle={Fixed-clock sonification of Rydberg many-body dynamics}]{hyperref}
+
+\newcommand{\ket}[1]{\lvert #1\rangle}
+\newcommand{\mel}[3]{\langle #1\rvert #2\lvert #3\rangle}
+\newcommand{\pxp}{\mathrm{PXP}}
+\newcommand{\rest}{\mathbf{0}}
+
+\begin{document}
+\title{Fixed-clock sonification of Rydberg many-body dynamics}
+\date{27 November 2026}
+
+\begin{abstract}
+We study a browser-based sonification of driven Rydberg arrays in which one computational-basis configuration is sampled from the joint Born distribution on each tick of a fixed clock. Excited musical atoms sound their assigned pitches. This maps the evolving distribution over bit strings directly to a distribution over chords, including rests. We implement an ideal blockade chain, coupled superatoms, a five-atom geometry in which detuning switches a nearby pair from conditional suppression to enhancement, and coherent sign control by a simulated auxiliary qubit. For the last model, the transition amplitude to the excited controller sector is even in the musical Hamiltonian, giving an exact conditional parity selection rule. We compare the resulting chord sequences with independent atoms, shuffled chords, and a static time-averaged distribution. At the lag nearest the ten-site scar revival, exact chord recurrence is 7.04\%, compared with 0.02\%, 2.60\%, and 2.63\% for the respective controls. Independent atoms match or exceed several other presets at their reported lags. The comparison quantifies when simulated dynamics alter chord recurrence.
+\end{abstract}
+
+\maketitle
+\raggedbottom
+
+\section{Introduction}
+
+Driven arrays of Rydberg atoms provide a controllable setting for studying constrained many-body dynamics~\cite{Bernien2017,Turner2018,Ho2019}. Under strong nearest-neighbor blockade, the resonant drive acts within a restricted Hilbert space. An alternating initial configuration can exhibit conspicuous revivals, although its dynamics contain many allowed configurations. At the opposite geometric extreme, a compact blockaded cluster can behave as a collectively driven two-level system~\cite{Dudin2012}.
+
+Quantum sonification has used observables such as Rabi populations, phase-space distributions, and entanglement measures as inputs to sound~\cite{Yamada2024,Tudoce2025}. Here the object mapped to sound is a single draw from the joint computational-basis distribution. This provides a direct relation between many-body correlations and simultaneous notes. For example, with ideal blockade, assigning pitches to a linked pair yields a chord probability of exactly zero for simultaneous excitation of the two atoms. Sampling from their individual marginals would generally lose this exclusion.
+
+The \emph{Rydberg Sequencer} implements this mapping in autonomous playback and provides an optional MIDI mode for comparing readout and echo protocols. We examine four preset geometries or Hamiltonians and quantify which chord recurrences survive comparisons with controls that retain different aspects of the original sequence.
+
+\section{Hamiltonians and readout}
+\subsection{Driven arrays}
+
+Each site has ground state $\ket{0}$ and an excited Rydberg state $\ket{1}$. Let $X_i$ flip the two states and $n_i=\ket{1}_i\langle 1\rvert_i$ be the excitation projector. The full simulated Hamiltonian is
+\begin{equation}
+\frac{H_{\mathrm{Ryd}}}{\hbar}
+ = \frac{\Omega}{2}\sum_i X_i - \Delta \sum_i n_i
+ + \sum_{i<j} \frac{C_6}{\hbar r_{ij}^{6}} n_i n_j .
+\label{eq:full}
+\end{equation}
+Here $\Omega$ and $\Delta$ are angular frequencies, $C_6>0$ is the repulsive van der Waals coefficient, and $r_{ij}$ is the pair separation. The interaction shifts the energy only when both sites are excited. The full model retains all $2^N$ bit strings.
+
+In the ideal blockade modes, a graph connects sites separated by less than the blockade radius. A projector $P$ removes any bit string with two adjacent excitations on this graph. The resonant projected Hamiltonian is
+\begin{equation}
+H_{\pxp}=\frac{\hbar\Omega}{2}\,
+ P\left(\sum_i X_i\right)P .
+\label{eq:pxp}
+\end{equation}
+For an open linear chain this is the usual PXP constraint. The other projected modes add uniform or pitch-alternating detuning, or a projected repulsive tail $J(R_b/r_{ij})^6$ in frequency units for each pair outside the blockade radius $R_b$. At zero tail strength, disconnected blockade components evolve independently. Nonzero tails couple them through diagonal energies. The explicitly independent mode removes both blockade and interactions.
+
+For the projected presets, the layout metric is expressed in board units with an aspect-ratio correction and a fixed blockade radius of 22 units. The full Rydberg conductor uses distances in micrometers, $\Omega=4~\mathrm{rad}/\mu\mathrm{s}$ and $C_6/\hbar=865723~\mathrm{rad}\,\mu\mathrm{m}^6/\mu\mathrm{s}$. These parameters specify the simulation. No hardware pulse or measurement record was used.
+
+\subsection{Joint Born sampling on a fixed clock}
+
+For a time-independent Hamiltonian and initial state $\ket{\psi_0}$, the computational-basis distribution at time $t$ is
+\begin{equation}
+\ket{\psi(t)}=e^{-iHt/\hbar}\ket{\psi_0},
+\qquad
+P_t(b)=\big|\langle b\vert\psi(t)\rangle\big|^2 .
+\label{eq:born}
+\end{equation}
+Each autonomous tick draws a whole bit string from $P_t$. The sounding pitches are precisely those whose musical bits are one. With a silent ancillary qubit, the joint draw includes its bit and the audio mapping then omits it. Thus the audible rest probability sums over both controller outcomes at zero musical excitation.
+
+The simulated state is preserved after each sound draw. Samples are conditionally independent given the deterministic trajectory in Eq.~\eqref{eq:born}. An equivalent measurement protocol for these statistics would independently prepare the initial state for each requested evolution time and perform one projective readout per preparation.
+
+Autonomous samples are separated by $\delta\tau=\Omega T/32$ in dimensionless time $\tau=\Omega t$, with $\delta\tau=0.75$ by default. The nominal 160-ms audio interval can be changed without altering $\delta\tau$. Amplitudes and phases are carried continuously across 32-tick computation boundaries. A missed playback deadline leaves the missed tick silent and preserves the later clock times. The benchmark uses the complete simulated clock grid.
+
+\subsection{Optional MIDI and measurement protocols}
+
+In MIDI playback, the audible configuration at each half-beat is the intersection of the sampled configuration and the active MIDI pitches. The ending uses the whole pitch register. Fresh shots prepare the vacuum for each readout. Quantum chain carries the complete conditional state, and the measured-ending mode can carry a sampled basis state to the next pass. Intermediate simulated probes use local diagonal Kraus operators
+\begin{equation}
+M_\pm =
+ \sqrt{\frac{1\pm s}{2}}\,\ket{0}\langle0\rvert
+ +\sqrt{\frac{1\mp s}{2}}\,\ket{1}\langle1\rvert ,
+\label{eq:kraus}
+\end{equation}
+where $0\leq s\leq1$. Outcome probabilities are squared norms and the state is normalized conditional on the outcome. Averaging over outcomes multiplies local off-diagonal matrix elements by $\sqrt{1-s^2}$ while preserving populations.
+
+A phase flip changes the sign of the drive. For the pure resonant drive, $U(T)=\exp[-iH(2f-1)T/\hbar]$ for a flip at $fT$. The unprobed halfway echo is the identity. Detuning and interactions retain their sign and generally prevent full reversal. With complete dephasing at the halfway flip, the return from the vacuum is $\sum_b p_b^2$, where $p_b$ is the halfway population. This follows because the two real symmetric Hamiltonians are related by excitation parity. The MIDI mechanisms are outside the autonomous benchmark.
+
+\section{Preset dynamics}
+\label{sec:presets}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/physical-dynamics.pdf}
+\caption{\label{fig:physics}Physical processes underlying the four presets. (a) Return to the ten-site alternating state. Dots show the return probability at each playback tick. (b) Collective excitation probabilities for isolated blockaded clusters from the vacuum. (c) Conditional difference in near-dimer excitation for the full five-atom conductor. The trace covers times with conductor excitation probability in $[0.1,0.9]$. (d) Joint controller and parity probabilities for the six-site chain at $g/\Omega=2$, starting in the joint vacuum. The controller-1 odd-parity weight is zero in the exact model. The dense diagnostic grid is spaced by $0.05$ in $\tau$.}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/chord-recurrence.pdf}
+\caption{\label{fig:recurrence}Exact equal-chord recurrence on the default clock, including pairs of rests. Solid lines show the preset and dashed lines the matched independent-atom trajectory. The nearly coincident dotted nulls show the expected static and shuffled recurrence. Vertical guides and dots mark the lag reported in Table~\ref{tab:benchmark}. The superatom panel shows the tail-free case. The table includes the result with tails.}
+\end{figure*}
+
+\begin{table*}[t]
+\caption{\label{tab:benchmark}Exact recurrence in percent at the reported lag $\ell$, for the dynamics (Dyn.), independent atoms (Ind.), shuffled chords (Shuf.), and the static distribution (Stat.). The two sounded columns exclude identical rests but retain all tick pairs in the denominator. $D_{\mathrm{TV}}$ compares the dynamics and independent pooled audible distributions.}
+\centering
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{4}{c}{All identical chords (\%)} & \multicolumn{2}{c}{Sounded only (\%)} & \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-8}
+Scenario & $\ell$ & Dyn. & Ind. & Shuf. & Stat. & Dyn. & Ind. & $D_{\mathrm{TV}}$ \\
+\midrule
+\input{benchmark-table.tex}
+\end{tabular}
+\end{table*}
+
+\subsection{Many-body scar revival}
+
+The ten-atom open chain starts at $\ket{Z_2}=\ket{1010101010}$ in a 144-dimensional blockade space. The return probability is
+\begin{equation}
+F(\tau)=\left|\sum_\alpha
+|\langle E_\alpha\vert Z_2\rangle|^2
+e^{-i E_\alpha\tau/(\hbar\Omega)}\right|^2 .
+\end{equation}
+The prominent energy components partly rephase, consistent with scar dynamics in the constrained chain~\cite{Turner2018,Ho2019}. Dense diagonalization gives $F(9.4)=0.7688007948$ [Fig.~\ref{fig:physics}(a)]. At the closest default clock tick, $13\delta\tau=9.75$, the return is $0.6596128774$. The fixed grid resolves the revival at its own sampling times. Equal-chord recurrence in Sec.~\ref{sec:controls} averages over all pairs at a given lag.
+
+\subsection{Superatoms and interaction tails}
+
+For a fully blockaded group of $k$ atoms, the uniform drive connects the vacuum to the normalized symmetric one-excitation state $\ket{W_k}=k^{-1/2}\sum_i\ket{1_i}$. Their matrix element is $\hbar\sqrt{k}\Omega/2$. The collective excitation probability is
+\begin{equation}
+p_k(\tau)=\sin^2\!\left(\frac{\sqrt{k}\,\tau}{2}\right).
+\label{eq:rabi}
+\end{equation}
+This yields distinct oscillations for the singleton, dimer, and trimer [Fig.~\ref{fig:physics}(b)], consistent with collective Rydberg enhancement~\cite{Dudin2012}. With projected tails off, the joint vacuum probability is $\prod_{k=1}^3[1-p_k(\tau)]$; it reaches $0.8207615$ at $\tau=18.15$. Including projected tails at $J/(\Omega/2)=2$ creates intercluster correlations and reduces recurrence at the reported lag. The independent-atom control has six individual atoms, all with the same resonant drive, and therefore has its own periodic recurrence.
+
+\subsection{Detuning-dependent quantum conductor}
+
+The conductor atom $a$ is at the origin. A near dimer lies at $(6,\pm2.5)~\mu\mathrm{m}$ and a far dimer at $(-10,\pm2.5)~\mu\mathrm{m}$. The near conductor-to-atom shift is about $2.87\hbar\Omega$. In a basis configuration with only the conductor and one near atom excited, the energy relative to the vacuum is $V_{ai}-2\hbar\Delta$, where $V_{ai}=C_6/r_{ai}^{6}$. Tuning $\Delta$ lowers that state's energy relative to the vacuum. The quantitative dynamics include all five sites and all pairs in Eq.~\eqref{eq:full}.
+
+Define $D(\tau)=\mathbb E[N_{\mathrm{near}}\mid a=0]-\mathbb E[N_{\mathrm{near}}\mid a=1]$, with positive $D$ denoting suppression conditional on $a=1$. On the dense grid $0\leq\tau\leq24$, the mean of $D$ over times with $P(a=1)\in[0.1,0.9]$ goes from $+0.379827$ at $\Delta/\Omega=0$ to $-0.442644$ at $\Delta/\Omega=1$ [Fig.~\ref{fig:physics}(c)]. The far-pair means are $-0.006499$ and $-0.011812$. On the first 33 audio-clock ticks, the corresponding near means are $+0.313$ and $-0.436$. The matched independent control, with the same global detuning and vanishing pair shifts, gives zero within numerical precision when conditioned at individual ticks. These conditional differences are computed from the unitarily evolved joint state under the global drive.
+
+\subsection{Coherent quantum-controlled reversal}
+
+For six musical sites and an auxiliary qubit $a$, the designed joint Hamiltonian is
+\begin{equation}
+H_{\mathrm{joint}} =
+ Z_a\otimes H_{\pxp} + \frac{\hbar g}{2}X_a\otimes I.
+\label{eq:controller}
+\end{equation}
+The $Z_a$ term applies opposite signs in the two controller sectors, while $X_a$ couples the sectors. Within a musical eigenstate of energy $E$, the controller evolves under $E Z_a+\hbar g X_a/2$. Thus the 0-to-1 amplitude is
+\begin{equation}
+\mel{1}{U_E(t)}{0}
+ = -i\frac{g}{2}\frac{\sin(\omega_E t)}{\omega_E},
+ \quad
+ \omega_E^2=(E/\hbar)^2+(g/2)^2.
+\label{eq:exact}
+\end{equation}
+At $\omega_E=0$ the sine ratio is defined by its continuous limit. The transition operator on the musical sites is an even function of $H_{\pxp}$. Each permitted flip changes excitation parity, so $\Pi H_{\pxp}\Pi=-H_{\pxp}$ for $\Pi=(-1)^{\sum_i n_i}$. The transition operator therefore commutes with $\Pi$. From the joint vacuum, a sampled controller bit of 1 implies an even number of musical excitations [Fig.~\ref{fig:physics}(d)]. Zero coupling with the controller initially off recovers ordinary PXP evolution. The coupling in Eq.~\eqref{eq:controller} is a simulated joint operator, distinct from the geometry and diagonal shifts of the Rydberg conductor.
+
+\section{Controls and chord statistics}\label{sec:controls}
+
+Let $q_j(b)$ be the distribution of the \emph{audible} bit string at tick $j$, with any silent bit summed out. For $M$ ticks, the exact expected fraction of equal chords separated by lag $\ell$ is
+\begin{equation}
+R(\ell)=\frac{1}{M-\ell}
+ \sum_{j=0}^{M-\ell-1}\sum_b q_j(b)q_{j+\ell}(b).
+\label{eq:recurrence}
+\end{equation}
+The sampled version replaces the inner sum by an equality indicator. Two rests count as a recurrence. To separate their contribution, a sounded-only component excludes $b=\rest$ from the summand and retains the same denominator.
+
+The independent-atom control uses the same musical sites, starting configuration, detuning, and clock. It removes blockade, pair shifts, and the sign controller. The shuffled control uniformly permutes each realized take's whole chords. This preserves the multiset of audible chords and all within-chord correlations, while randomizing their positions. The static control draws independently from $\bar q=M^{-1}\sum_j q_j$. Its exact expectation is $R_{\mathrm{static}}=\|\bar q\|_2^2$. For the shuffled control the two compared positions correspond to distinct original ticks, giving
+\begin{equation}
+R_{\mathrm{shuffle}} =
+ \frac{M\|\bar q\|_2^2 - M^{-1}\sum_j\|q_j\|_2^2}{M-1}.
+\label{eq:shuffle}
+\end{equation}
+This finite-window correction explains the small separation between the static and shuffled nulls. The total variation distance between the pooled dynamics and independent chord distributions is $D_{\mathrm{TV}}=\tfrac12\sum_b|\bar q(b)-\bar q_{\mathrm{ind}}(b)|$.
+
+The default benchmark uses 256 ticks from a single uninterrupted trajectory per scenario and 128 seeded sampled takes, with separate random streams for the controls. The scar lag is set by rounding the known revival time to the nearest grid tick. For the remaining scenarios the reported lag maximizes the dynamical recurrence over $\ell=1,\ldots,32$. These selected peaks are descriptive. Each control is evaluated at the same lag as its corresponding dynamics.
+
+Figure~\ref{fig:recurrence} and Table~\ref{tab:benchmark} separate the effects of chord vocabulary and timing. The scar's $7.04\%$ recurrence at lag 13 exceeds all three controls, with less than $0.04$ percentage points from repeated rests. For isolated superatoms, total recurrence at lag 24 is slightly lower than for independent atoms, while sounded repetitions are more frequent (13.78\% versus 9.75\%). Tails reduce total recurrence at this lag from 18.40\% to 9.22\%. The resonant conductor reaches 26.02\% at lag 30, of which 14.18 percentage points are repeated rests. At $\Delta/\Omega=1$, the independent control has higher total recurrence, while the interacting model has higher sounded recurrence. Controlled reversal exceeds the two order-free baselines at lag 1, although independent atoms repeat more often. The silent controller's parity selection concerns joint outcomes and cannot be inferred from audible recurrence alone. Total variation distances from the independent chords range from $0.215$ to $0.681$. The sampled recurrence means differ from the exact table entries by at most $0.592$ percentage points in this run.
+
+\section{Implementation and checks}
+
+The browser engine represents allowed basis configurations as bit masks and stores the drive as sparse single-bit transitions. Detuning and pair energies are diagonal. For the controller, the musical transitions acquire opposite signs in the two sectors and the controller-flip edges have weight $g/\Omega$ relative to a musical edge. The propagator applies a segmented Taylor series; the complex path chooses substep sizes using a row-sum bound of the scaled Hamiltonian. Resonant blockade also admits a real representation using excitation parity. The interactive register limits depend on the model. Presets used here range from 24 states for the separated clusters to 144 for the open scar chain. The conductor uses 32 states, and the full controller register uses 42.
+
+Analytical one-atom Rabi oscillations, the independent limit, the collective frequencies in Eq.~\eqref{eq:rabi}, and the strong-blockade limit give regression checks. The complex solver is compared with independent dense evolution. The conductor conditional differences reproduce the dense reference, and the sign-controlled complex amplitudes match Eq.~\eqref{eq:exact} within $10^{-10}$ in the tested cases. The forbidden joint parity weight remains below $10^{-22}$ at the tested cycle boundaries through $\tau=480$. Playback tests verify that scheduled pitches follow the sampled musical bits and that the full state and clock carry across cycle boundaries.
+
+\section{Discussion}
+
+The comparison shows why both interaction-free and order-free controls matter. Common driving of independent atoms can produce strong temporal order. Static and shuffled controls can reproduce the pooled chord structure in expectation or preserve each take's exact chord counts, respectively, while removing the time ordering of the evolving law. A departure from these controls detects sequence structure at the selected lag. The sound mapping retains basis populations, which different wavefunctions can share. Entanglement detection, Hamiltonian identification, and tests of quantum advantage would require further evidence.
+
+The sonification also depends on the chosen geometry, pitch assignments, clock, and observation window. The finite-range lag maxima are descriptive. Perceptual discrimination remains an open empirical question. The conditional conductor and controller diagnostics provide mechanism-specific checks beyond equal-chord recurrence. The clock and readout scheme make these checks reproducible and separate the simulated dynamics from the optional external score.
+
+\section*{Data and code availability}
+
+The simulator, tests, benchmark, and manuscript sources accompany this paper in the Rydberg Sequencer repository. The analysis uses runtime revision \texttt{2aac1f7}. Run \texttt{npm run check} and \texttt{npm run evaluate} at the repository root. The figure builder uses the benchmark for recurrence and independent dense diagonalization for the physical traces.
+
+\bibliography{references}
+\end{document}
