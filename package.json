@@ -5,8 +5,9 @@
   "scripts": {
     "test": "node --test tests/*.test.cjs",
     "test:watch": "node --test --watch tests/*.test.cjs",
-    "check": "node --check physics.js && node --check experiments.js && node --check autonomous.js && node --check autonomous-worker.js && node --check midi.js && node --check midi-examples.js && node --check quantum-view.js && node --check app.js && npm test",
+    "check": "node --check physics.js && node --check experiments.js && node --check autonomous.js && node --check autonomous-worker.js && node --check midi.js && node --check midi-examples.js && node --check quantum-view.js && node --check photonic.js && node --check synthesis.js && node --check parameter-help.js && node --check app.js && node --check reference.js && npm test",
     "evaluate": "node scripts/evaluate-dynamics.cjs",
+    "benchmark:photonic": "node scripts/benchmark-photonic.cjs",
     "generate:midi": "node scripts/generate-midi.cjs",
     "build:site": "node scripts/build-site.cjs"
   },

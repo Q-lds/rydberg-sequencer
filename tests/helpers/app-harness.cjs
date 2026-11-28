@@ -65,6 +65,16 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     }
     ui[key] = element;
   }
+  const ids = {};
+  for (const [, tag, attrs, id] of html.matchAll(/<([a-z][\w-]*)\b([^>]*\sid="([^"]+)"[^>]*)>/gi)) {
+    const key = attrs.match(/\bdata-ui="([^"]+)"/)?.[1];
+    const element = ids[id] = ui[key] ?? new Element(tag);
+    for (const name of ['value', 'min', 'max']) {
+      const value = attrs.match(new RegExp('\\b' + name + '="([^"]+)"'))?.[1];
+      if (value !== undefined) element[name] = value;
+    }
+  }
+  ids['rydberg-music-game'].querySelectorAll = () => Object.values(ui);
   const storage = new Map();
   if (saved !== undefined) storage.set('rydberg-sequencer-v1', JSON.stringify(saved));
   const intervals = new Map();
@@ -73,47 +83,66 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   const audioInstances = [];
   const voices = [];
   const audioNodes = [];
+  const parameter = () => {
+    const events = [];
+    return {
+      kind: 'param', value: 0, events,
+      setValueAtTime(value, time) { events.push({ type: 'set', value, time }); },
+      linearRampToValueAtTime(value, time) { events.push({ type: 'ramp', value, time }); },
+      setTargetAtTime(value, time, constant) { events.push({ type: 'target', value, time, constant }); },
+      cancelScheduledValues(time) { events.push({ type: 'cancel', time }); },
+    };
+  };
   const node = kind => {
-    const gainEvents = [];
     const result = {
       kind, connections: [], disconnected: false,
       connect(destination) { this.connections.push(destination); return destination; },
       disconnect() { this.connections = []; this.disconnected = true; },
-      frequency: { value: 0 },
-      gain: {
-        events: gainEvents,
-        setValueAtTime(value, time) { gainEvents.push({ type: 'set', value, time }); },
-        linearRampToValueAtTime(value, time) { gainEvents.push({ type: 'ramp', value, time }); },
-        setTargetAtTime(value, time, constant) { gainEvents.push({ type: 'target', value, time, constant }); },
-      },
+      frequency: parameter(), gain: parameter(), Q: parameter(), pan: parameter(),
     };
     audioNodes.push(result);
     return result;
   };
   class AudioContext {
-    constructor() { this.currentTime = 0; this.destination = node('destination'); audioInstances.push(this); }
+    constructor() { this.currentTime = 0; this.sampleRate = 48000; this.destination = node('destination'); audioInstances.push(this); }
     async resume() {}
     createGain() { return node('gain'); }
+    createBiquadFilter() { return node('filter'); }
+    createConvolver() { return node('convolver'); }
+    createStereoPanner() { return node('panner'); }
+    createWaveShaper() { return node('waveshaper'); }
+    createBuffer(numberOfChannels, length, rate) {
+      const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+      return { numberOfChannels, duration: length / rate, getChannelData: index => channels[index] };
+    }
     createOscillator() {
       const oscillator = node('oscillator');
       let voice;
       oscillator.start = time => {
-        const envelope = oscillator.connections[0];
+        oscillator.startTime = time;
+        if (oscillator.connections.some(destination => destination.connections.some(item => item.kind === 'param'))) return;
+        const first = oscillator.connections[0];
+        const envelope = audioNodes.some(other => other.connections.includes(first.gain)) ? first.connections[0] : first;
         voice = { start: time, pitch: Math.round(69 + 12 * Math.log2(oscillator.frequency.value / 440)),
           envelope, bus: envelope.connections[0], oscillator };
         voices.push(voice);
       };
-      oscillator.stop = time => { voice.end = time; };
+      oscillator.stop = time => {
+        oscillator.stopTime = time;
+        if (voice) voice.end = time;
+      };
       return oscillator;
     }
   }
   const sandbox = {
-    document: { getElementById: () => ({ querySelectorAll: () => Object.values(ui) }), createElement: tag => new Element(tag) },
+    document: { getElementById: id => ids[id], createElement: tag => new Element(tag) },
     Option: function Option(label, value) { const option = new Element('option'); option.textContent = label; option.value = value; return option; },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     TextDecoder, TextEncoder, AudioContext,
     Math: Object.assign(Object.create(Math), { random }),
-    Worker: worker, location: { protocol: worker ? 'https:' : 'file:' }, setTimeout,
+    Worker: worker, location: { protocol: worker ? 'https:' : 'file:', hash: '' }, setTimeout,
+    history: { pushState(_state, _title, hash) { sandbox.location.hash = hash; } },
+    addEventListener() {},
     setInterval(fn) { const id = intervals.size + 1; intervals.set(id, fn); return id; },
     clearInterval: id => intervals.delete(id),
     requestAnimationFrame(fn) { const id = ++animationId; animationFrames.set(id, fn); return id; },
@@ -127,6 +156,8 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   vm.runInContext(fs.readFileSync(path.join(root, 'midi.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'midi-examples.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'quantum-view.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'photonic.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'synthesis.js'), 'utf8'), context);
   const builds = [];
   const readouts = [];
   const trajectories = [];
@@ -166,8 +197,9 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     return result;
   };
   vm.runInContext(fs.readFileSync(path.join(root, 'app.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'reference.js'), 'utf8'), context);
   return {
-    ui, builds, readouts, trajectories, voices, audioNodes,
+    ui, ids, builds, readouts, trajectories, voices, audioNodes,
     now: () => audioInstances[0]?.currentTime ?? 0,
     saved: () => JSON.parse(storage.get('rydberg-sequencer-v1') || 'null'),
     async change(key, value) { ui[key].value = value; await ui[key].fire('change'); },

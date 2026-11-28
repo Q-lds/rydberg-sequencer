@@ -11,6 +11,29 @@
     let current;
     let records = [];
     let stopped = false;
+    function drawDriveSketch(boardPitches, { blocked, shifted }) {
+      const sketch = ui['drive-sketch'];
+      sketch.hidden = boardPitches.length === 0;
+      if (sketch.hidden) return;
+      const [first, second] = boardPitches.slice(0, 2).map(noteName);
+      const scope = second ? `${first} and ${second}` : first;
+      sketch.dataset.sites = second ? 'two' : 'one';
+      sketch.dataset.blocked = String(blocked);
+      ui['drive-scope'].textContent = boardPitches.length > 2 ? `${scope}, with the other notes off.` : `${scope}.`;
+      ui['drive-title'].textContent = `Drive connections for ${scope}`;
+      ui['drive-first'].textContent = first;
+      ui['drive-second'].textContent = second ?? '';
+      const pairLabel = blocked ? 'Blocked' : shifted ? 'Energy shifted' : '';
+      ui['drive-pair-label'].textContent = pairLabel;
+      let description = `The drive connects rest to ${first}.`;
+      if (second) {
+        const pair = blocked ? 'Blockade removes the paths into the two-note chord.'
+          : shifted ? 'Both single notes connect to the chord, whose energy is shifted by the interaction.'
+          : 'Both single notes connect to the two-note chord.';
+        description = `The drive connects rest to either ${first} or ${second}. ${pair}`;
+      }
+      ui['drive-description'].textContent = description;
+    }
     function label(mask) {
       const chord = pitches.filter((_, site) => mask & (1 << site)).map(noteName).join(' + ') || 'Rest';
       return hasController ? `${chord} · Controller ${(mask >> pitches.length) & 1}` : chord;
@@ -143,7 +166,7 @@
     ui['state-hold'].addEventListener('change', () => {
       if (!ui['state-hold'].checked && current?.latest) render(current.latest, current.index, current);
     });
-    return { reset, beginPass, observe, stop };
+    return { reset, beginPass, observe, stop, drawDriveSketch };
   }
 
   const api = { createQuantumView };

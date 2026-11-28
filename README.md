@@ -1,8 +1,8 @@
 # Rydberg Sequencer
 
-A browser sequencer with seven selectable Hamiltonians. Open `index.html` in a
-browser to arrange atoms, load MIDI, and compare coherent echoes with dephasing
-and weak measurement trajectories.
+A browser sequencer for Rydberg atoms and photonic interference. Open
+`index.html` in a browser to arrange atoms, load MIDI, compare quantum
+trajectories, or generate a phrase with photons.
 
 Start with [the short guide](docs/how-it-works.md) for an overview of the two
 playback modes, the clock, and all four presets.
@@ -76,24 +76,32 @@ The drive/flip timing restarts each pass; the quantum state is held unchanged
 during the fixed ending-readout interval. This is a classical simulation of a
 quantum model, with noncollapsing sound samples as a sonification convention.
 
-The **Sound** panel has four musical controls, available during playback:
+**Sound** has an EMS-inspired attack, hold and release envelope. **Attack**
+sets the fade in from 1–250 ms. **Gate** scales each note slice from 10–200%,
+and **Release** adds a fade of up to 500 ms. At zero release, a short fade
+fits inside the gate to prevent a click. **Tempo** runs from 0.5× to 2× and
+retimes upcoming events while keeping the current musical position. Already
+sounding retriggered notes finish their envelope at the original pitch and
+rate. **Volume** controls the whole mix, including release and reverb tails.
 
-- **Tempo** scales the source MIDI speed from 0.5× to 2×, including any tempo
-  changes in the file. Changing it during playback preserves musical position
-  and retimes upcoming notes and the live inspector. Sounding notes finish their
-  existing gate/release; pitch and release milliseconds stay unchanged.
-- **Gate** sets note length from 10–200% of each original played slice. At 50%,
-  notes are half as long; 100% keeps the original length; 200% doubles it and
-  allows overlap. MIDI notes are checked and sliced at each half-beat.
-- **Release** adds a fading tail after the gate, from 0–500 ms.
-- **Volume** adjusts the overall level, including sounding notes; 0% mutes it.
+Open **Voice and filter** to choose triangle, sine, square, or sawtooth, set
+a logarithmic low-pass cutoff from 80 Hz to 18 kHz, and add up to 12 dB of
+resonance above the Butterworth setting. In Autonomous Rydberg playback,
+**Sustain** holds a pitch through consecutive draws, across cycle boundaries
+and tempo changes. A missing pitch starts its release. If it returns during
+that fade, the attack resumes from the current level.
 
-Gate and release changes affect upcoming notes. Long notes and tails can overlap
-the next loop; one-shot playback waits for the last tail to finish. Stop silences
-everything immediately. All four settings are saved between visits. Gate,
-Release, and Volume shape only the sound. Tempo changes playback speed while
-preserving the quantum trajectory as a function of phrase progress, including
-probe outcomes, phase-flip fractions, and state carried across loops.
+**Quantum modulation** uses the probabilities at each Rydberg readout.
+Let `q` be the mean excitation or the probability of sound, `1 − P(rest)`.
+At a depth of `d` octaves, the filter moves to `cutoff × 2^(−d(1 − q))`,
+limited to the filter range. The cutoff moves smoothly between readouts.
+
+Open **Cross-modulation and space** for FM, ring modulation, stereo pan and
+reverb. Each modulated note uses a sine oscillator at the nearest other
+pitch in its sampled chord. Solo notes play without cross-modulation.
+Sound settings are saved between visits. They shape the audio downstream
+of the simulation, so the same quantum draws produce the same sequence
+of outcomes. Stop clears all voices and tails immediately.
 
 **Blockade + long-range tails** adds repulsive `J*(Rb/r)^6*n_i*n_j` interactions
 within the allowed blockade subspace. The tail slider sets `J/(Omega/2)` from 0
@@ -134,6 +142,87 @@ another. The inspector stays visible while scrolling and bounds its height to
 the screen. Smaller layouts use two columns or stack on phones. The guide has a
 compact quick start and expandable topics; opening a topic gives its text and
 equations the full available width.
+
+## Photonic mode
+
+Select **Instrument → Photonic** and press **Play phrase**. The default circuit
+uses three photons and twelve modes, with C4, E4, and G4 on each beat. Choose
+**5 photons · 24 modes** under **Circuit preset** for C4, D4, E4, G4, A4, and B4.
+
+The app assigns each optical output to one beat and one pitch. Both circuits
+use four evenly spaced beats at 120 BPM at 1×. **Tempo** changes their spacing.
+One joint measurement fills the entire grid. Occupied cells on the same beat
+sound together, multiple photons in one cell accent a single note, and an empty
+beat rests. Looping prepares and measures a fresh input for each phrase.
+
+**Phase spread** controls a diagonal phase mask between a Fourier interferometer
+and its inverse. At 0°, the three input modes map to beat 1/C4, beat 2/E4, and
+beat 3/G4. **Compare with distinguishable photons** keeps the same circuit and
+single-photon probabilities while removing interference between the photons.
+The model assumes ideal sources, a lossless circuit, and photon number
+resolution at detection. It runs entirely in the browser.
+
+`npm run benchmark:photonic` measures how long the same solver takes to build
+the full output distribution. For `n` photons in `m` modes there are
+`C(m+n−1, n)` possible outcomes, including bunched photons. After a circuit is
+computed, repeated measurements reuse its distribution. On an Apple M3 Pro
+with Node 25, the prototype took under 1 ms. Five photons in 24 modes took
+about 6 ms, six in 24 took about 34 ms, and seven in 24 took about 175 ms.
+Six photons in 24 modes are practical for a desktop precompute. A larger
+interactive version should calculate distributions in a worker.
+
+### Autonomous photonic playback
+
+Choose **Autonomous · 19 chromatic pitches** under **Circuit preset**. Each
+pitch from C4 to F♯5 has its own mode. Play draws a starting chord with three
+distinct pitches. For mode indices `i < j < k`, the weight is `w(i) w(j) w(k)`,
+where `w(i) = 19 − |i − 9|`. Major and minor triads in root position receive
+six times that weight. All 969 starting triples have positive probability.
+
+Each eighth-note step draws one joint three-photon result and uses its exact
+occupation counts as the next input. The eight-step bar wraps at four beats
+without resetting the input. **Neighbor mixing** sets the reflectivity of the
+two layers of adjacent beam splitters. Each layer pairs alternating neighbors,
+and the pitch range has open ends. At 0% the starting chord repeats. Bunched
+photons can produce one or two sounding notes and reappear together in the
+next input. The simulation always carries three photons, so each step sounds
+at least one note. Stop and Play draws a new starting chord.
+
+For a lossless mode unitary `U`, the transition probability from photon counts
+`s` to `t` is `|per(U[t,s])|² / (∏ sᵢ! ∏ tⱼ!)`. The submatrix repeats its input
+columns and output rows according to those counts. The simulation applies one
+creation operator at a time and divides by the input factorial normalization
+even when a pitch has two or three photons. The seed distribution is sampled
+once per Play, and the sampled occupations form a Markov chain over
+`C(21, 3) = 1,330` states. The tests compare every output probability for
+distinct, doubly occupied, and triply occupied example inputs with an
+independent permanent calculation.
+
+### Quandela hardware fit
+
+Belenos has 24 optical modes and supports up to 12 photons, so the 19-mode,
+three-photon circuit fits those limits. Ascella has 12 modes. Quandela lists
+Canopus at 48 modes and 24 photons. See the
+[Quandela catalogue](https://www.quandela.com/wp-content/uploads/2026/02/Product-catalogue-Quandela-Q12026.pdf).
+
+A 2026 study on Belenos reports that the cloud interface cannot directly
+prepare two photons on one input mode. It reports multi-photon counts in the
+returned output and demonstrates preparing a two-photon input inside the
+interferometer with an extra mode and a herald condition. An implementation of
+the full chain would also need a verified three-photon preparation and readout
+for bunched states. Canopus has room in its mode budget, but the published
+specs alone do not establish support for those inputs on its cloud endpoint.
+See the [Belenos hardware study](https://arxiv.org/html/2609.10216#S3) and
+[Perceval platform specifications](https://perceval.quandela.net/docs/v1.3/reference/runtime/platform_specs.html).
+
+A practical first hardware variant is to collect batches by input pattern and
+keep outcomes with three distinct occupied modes. The app can then look up those
+conditional samples at audio speed. Discarding bunching changes the transition
+law. Perceval's public cloud tutorial shows asynchronous sampling jobs and
+does not establish a 250 ms result-to-next-shot turnaround. This repository
+runs the full feedback model in a local simulator.
+See [Perceval remote computing](https://perceval.quandela.net/docs/v1.3/notebooks/Remote_Computation_Tutorial.html)
+and [execution iterations](https://perceval.quandela.net/docs/v1.3/reference/runtime/execution_factory.html).
 
 ## Run the tests
 

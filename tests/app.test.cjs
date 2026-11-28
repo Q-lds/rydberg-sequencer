@@ -51,6 +51,22 @@ test('Hamiltonian choices survive reloads and unsupported saved values fall back
   }
 });
 
+test('the drive sketch follows the pitches and pair rules on the sequencer board', async () => {
+  const app = loadApp({ autonomous: true, autonomousPitches: [61, 70],
+    autonomousPositions: { 61: { x: 25, y: 50 }, 70: { x: 44, y: 50 } } });
+  const { ui } = app;
+  assert.equal(ui['drive-scope'].textContent, 'C♯4 and B♭4.');
+  assert.equal(ui['drive-pair-label'].textContent, 'Blocked');
+  await app.change('evolution', 'rydberg');
+  assert.equal(ui['drive-pair-label'].textContent, 'Energy shifted');
+  await app.change('evolution', 'independent');
+  assert.equal(ui['drive-sketch'].dataset.blocked, 'false');
+  assert.match(ui['drive-description'].textContent, /Both single notes connect/);
+  const single = loadApp({ autonomous: true, autonomousPitches: [62] });
+  assert.equal(single.ui['drive-sketch'].dataset.sites, 'one');
+  assert.equal(single.ui['drive-description'].textContent, 'The drive connects rest to D4.');
+});
+
 test('switching Hamiltonians refreshes weak trajectory previews without changing measurement settings', async () => {
   const app = loadApp();
   await app.change('measurement-mode', 'weak');

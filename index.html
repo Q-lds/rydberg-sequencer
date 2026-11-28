@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Arrange note atoms, load a MIDI phrase, and use a phase flip to change how it ends.">
+  <meta name="description" content="Make music with driven atoms or sample four-beat phrases from a photonic circuit.">
   <meta name="theme-color" content="#10121d">
   <title>Rydberg Sequencer</title>
   <link rel="stylesheet" href="style.css">
@@ -13,31 +13,55 @@
   <script defer src="midi.js"></script>
   <script defer src="midi-examples.js"></script>
   <script defer src="quantum-view.js"></script>
+  <script defer src="photonic.js"></script>
+  <script defer src="synthesis.js"></script>
+  <script defer src="parameter-help.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="reference.js"></script>
 </head>
 <body>
   <main id="rydberg-music-game">
     <header class="page-header">
       <div>
         <h1>Rydberg Sequencer</h1>
-        <p>Seven quantum evolution models · <a href="#how-it-works">How it works</a></p>
+        <p>Rydberg atoms and photonic interference<span id="quick-guide-link"> · <a href="#how-it-works" data-ui="rydberg-guide-link">How it works</a><a href="#photonic-guide" data-ui="photonic-guide-link" hidden>How it works</a></span></p>
       </div>
-      <div class="header-controls">
+      <div class="header-controls" id="instrument-tools">
+        <div class="instrument-select">
+          <span class="parameter-name">
+            <label for="rydberg-instrument">Instrument</label>
+            <button class="parameter-help" type="button" aria-label="Help for Instrument" data-parameter-help="Choose Rydberg atoms for an atomic simulation or Photonic for a circuit that turns photon measurements into music.">?</button>
+          </span>
+          <select id="rydberg-instrument" data-ui="instrument">
+            <option value="rydberg">Rydberg atoms</option>
+            <option value="photonic">Photonic</option>
+          </select>
+        </div>
         <span data-ui="pass-status" class="subtle" aria-live="polite" hidden></span>
-        <label class="loop-toggle" data-ui="loop-toggle">
-          <input data-ui="loop" type="checkbox" checked>
-          <span>Loop phrase</span>
-          <span class="loop-state" aria-hidden="true"></span>
-        </label>
+        <div class="parameter-name" data-ui="loop-toggle">
+          <label class="loop-toggle">
+            <input data-ui="loop" type="checkbox" checked>
+            <span>Loop phrase</span>
+            <span class="loop-state" aria-hidden="true"></span>
+          </label>
+          <button class="parameter-help" type="button" aria-label="Help for Loop phrase" data-parameter-help="Keeps playback going after the current phrase. In Photonic mode, the circuit makes new measurements as playback continues.">?</button>
+        </div>
         <button data-ui="demo" type="button">Use demo</button>
       </div>
     </header>
-
-    <div class="workspace">
+    <div class="view-tabs" role="tablist" aria-label="Sequencer views">
+      <button type="button" role="tab" id="sequencer-tab" aria-controls="sequencer" aria-selected="true">Sequencer</button>
+      <button type="button" role="tab" id="reference-tab" aria-controls="reference" aria-selected="false" tabindex="-1">Reference</button>
+    </div>
+    <div id="sequencer" role="tabpanel" aria-labelledby="sequencer-tab">
+    <div class="workspace" data-ui="workspace">
       <div class="instrument-column">
-      <section class="panel field" aria-labelledby="array-heading">
+      <section class="panel field" data-ui="atomic-field" aria-labelledby="array-heading">
         <div class="section-heading">
-          <h2 id="array-heading">Atom array</h2>
+          <div class="parameter-name">
+            <h2 id="array-heading">Atom array</h2>
+            <button class="parameter-help" type="button" aria-label="Help for atom positions" data-parameter-help="Drag an atom or move it with the arrow keys. The distance between atoms affects how they interact and which notes can sound together.">?</button>
+          </div>
           <p data-ui="atom-count" class="subtle"></p>
         </div>
         <div data-ui="board" class="board" aria-label="Atom positions" role="group">
@@ -48,7 +72,10 @@
           <p class="subtle">Drag notes or use the arrow keys</p>
         </div>
         <div class="atom-controls">
-          <label for="atom-pitch" class="sr-only">Pitch to add</label>
+          <span class="parameter-name">
+            <label for="atom-pitch">Pitch to add</label>
+            <button class="parameter-help" type="button" aria-label="Help for Pitch to add" data-parameter-help="Choose the note for a new atom, then select Add atom. The pitch sounds when that atom is sampled as excited and the playback mode lets it play.">?</button>
+          </span>
           <select id="atom-pitch" data-ui="pitch"></select>
           <button data-ui="add-atom" type="button">Add atom</button>
           <button data-ui="remove-atom" class="quiet" type="button" disabled>Remove atom</button>
@@ -56,28 +83,190 @@
         <p data-ui="layout-status" class="subtle" aria-live="polite" hidden></p>
       </section>
 
+        <section class="panel field" data-ui="photonic-field" aria-labelledby="photonic-heading" hidden>
+          <div class="section-heading">
+            <h2 id="photonic-heading">Photon sequencer</h2>
+            <p class="subtle" data-ui="photonic-size">3 photons · 12 modes · local simulation</p>
+          </div>
+          <table class="photon-grid" data-ui="photonic-table" aria-label="Photon counts by beat and pitch">
+            <thead><tr data-ui="photonic-pitch-head"></tr></thead>
+            <tbody data-ui="photonic-grid"></tbody>
+          </table>
+          <ol class="photon-steps" data-ui="photonic-steps" aria-label="Eighth-note measurements in this loop" hidden></ol>
+          <p class="subtle" data-ui="photonic-feedback-input" hidden></p>
+          <p class="subtle" data-ui="photonic-status" aria-live="polite">Press Play phrase to measure the output.</p>
+        </section>
+
         <section class="panel controls music-panel" aria-labelledby="music-heading">
           <h2 id="music-heading">Sound</h2>
           <div class="music-sliders">
             <div>
-              <div class="section-heading"><label for="rydberg-tempo">Tempo</label><output data-ui="tempo-value" for="rydberg-tempo">1×</output></div>
+              <div class="section-heading">
+                <span class="parameter-name">
+                  <label for="rydberg-tempo">Tempo</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Tempo" data-parameter-help="Changes playback speed. At 0.5× playback is half as fast, and at 2× it is twice as fast. The simulated evolution at each step stays the same.">?</button>
+                </span>
+                <output data-ui="tempo-value" for="rydberg-tempo">1×</output>
+              </div>
               <input id="rydberg-tempo" data-ui="tempo" type="range" min="50" max="200" step="5" value="100" aria-describedby="tempo-help">
             </div>
             <div>
-              <div class="section-heading"><label for="rydberg-gate">Gate</label><output data-ui="gate-value" for="rydberg-gate">100%</output></div>
+              <div class="section-heading">
+                <span class="parameter-name">
+                  <label for="rydberg-attack">Attack</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Attack" data-parameter-help="Sets how long a note takes to reach full volume. Short attacks sound sharp. Long attacks fade in.">?</button>
+                </span>
+                <output data-ui="attack-value" for="rydberg-attack">10 ms</output>
+              </div>
+              <input id="rydberg-attack" data-ui="attack" type="range" min="1" max="250" step="1" value="10" aria-describedby="music-help">
+            </div>
+            <div>
+              <div class="section-heading">
+                <span class="parameter-name">
+                  <label for="rydberg-gate">Gate</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Gate" data-parameter-help="Sets how long a retriggered note is held before release. Below 100% shortens notes, and above 100% lets them overlap.">?</button>
+                </span>
+                <output data-ui="gate-value" for="rydberg-gate">100%</output>
+              </div>
               <input id="rydberg-gate" data-ui="gate" type="range" min="10" max="200" step="5" value="100" aria-describedby="music-help">
             </div>
             <div>
-              <div class="section-heading"><label for="rydberg-release">Release</label><output data-ui="release-value" for="rydberg-release">0 ms</output></div>
+              <div class="section-heading">
+                <span class="parameter-name">
+                  <label for="rydberg-release">Release</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Release" data-parameter-help="Sets how long a note takes to fade after it ends. Longer releases leave a tail that can overlap the next note.">?</button>
+                </span>
+                <output data-ui="release-value" for="rydberg-release">0 ms</output>
+              </div>
               <input id="rydberg-release" data-ui="release" type="range" min="0" max="500" step="10" value="0" aria-describedby="music-help">
             </div>
             <div>
-              <div class="section-heading"><label for="rydberg-volume">Volume</label><output data-ui="volume-value" for="rydberg-volume">100%</output></div>
+              <div class="section-heading">
+                <span class="parameter-name">
+                  <label for="rydberg-volume">Volume</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Volume" data-parameter-help="Changes the overall loudness, including notes already playing and reverb tails. Set it to 0% to mute playback.">?</button>
+                </span>
+                <output data-ui="volume-value" for="rydberg-volume">100%</output>
+              </div>
               <input id="rydberg-volume" data-ui="volume" type="range" min="0" max="100" step="1" value="100">
             </div>
           </div>
-          <p id="tempo-help" class="subtle">0.5× is half speed; 2× is double. Change tempo while playing. Sounding notes keep their current length.</p>
-          <p id="music-help" class="subtle">Gate sets note length: below 100% is shorter; above 100% overlaps. Release adds a fading tail. Changes apply to upcoming notes.</p>
+          <p id="tempo-help" class="subtle">0.5× is half speed. 2× is double. You can change tempo while playing.</p>
+          <p id="music-help" class="subtle">Attack sets the fade in. Gate sets note length and release adds a fading tail.</p>
+          <details class="sound-details">
+            <summary>Voice and filter</summary>
+            <div class="music-sliders">
+              <div class="parameter-field">
+                <span class="parameter-name">
+                  <label for="rydberg-waveform">Waveform</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Waveform" data-parameter-help="Sets the tone of each note. Sine is smooth, triangle is mellow, square is hollow, and sawtooth is bright and buzzy.">?</button>
+                </span>
+                <select id="rydberg-waveform" data-ui="waveform">
+                  <option value="triangle">Triangle</option>
+                  <option value="sine">Sine</option>
+                  <option value="square">Square</option>
+                  <option value="sawtooth">Sawtooth</option>
+                </select>
+              </div>
+              <div class="parameter-field" data-ui="articulation-control" hidden>
+                <span class="parameter-name">
+                  <label for="rydberg-articulation">Articulation</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Articulation" data-parameter-help="Retrigger starts a new note on every sample. Sustain keeps a pitch sounding through consecutive samples and releases it when it drops out.">?</button>
+                </span>
+                <select id="rydberg-articulation" data-ui="articulation" aria-describedby="articulation-help">
+                  <option value="retrigger">Retrigger</option>
+                  <option value="sustain">Sustain</option>
+                </select>
+              </div>
+              <p id="articulation-help" class="subtle sound-help" data-ui="articulation-help" hidden>Sustain holds notes across consecutive samples and releases them when their excitation is absent.</p>
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-cutoff">Filter cutoff</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Filter cutoff" data-parameter-help="A low-pass filter reduces frequencies above the cutoff. Lower it for a darker sound or raise it to hear more of the high frequencies.">?</button>
+                  </span>
+                  <output data-ui="cutoff-value" for="rydberg-cutoff">18,000 Hz</output>
+                </div>
+                <input id="rydberg-cutoff" data-ui="cutoff" type="range" min="0" max="100" step="0.1" value="100">
+              </div>
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-resonance">Resonance</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Resonance" data-parameter-help="Boosts frequencies around the filter cutoff. Higher values make the filtered sound more pronounced.">?</button>
+                  </span>
+                  <output data-ui="resonance-value" for="rydberg-resonance">0 dB</output>
+                </div>
+                <input id="rydberg-resonance" data-ui="resonance" type="range" min="0" max="12" step="0.5" value="0">
+              </div>
+              <div class="parameter-field" data-ui="quantum-source-control">
+                <span class="parameter-name">
+                  <label for="rydberg-quantum-source">Quantum modulation</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Quantum modulation" data-parameter-help="Choose which Rydberg statistic moves the filter cutoff. Mean excitation averages across sites. Probability of sound is the chance of sampling a non-rest outcome.">?</button>
+                </span>
+                <select id="rydberg-quantum-source" data-ui="quantum-source">
+                  <option value="off">Off</option>
+                  <option value="population">Mean excitation</option>
+                  <option value="activity">Probability of sound</option>
+                </select>
+              </div>
+              <div data-ui="quantum-depth-control">
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-depth">Modulation depth</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Modulation depth" data-parameter-help="Sets how far the quantum statistic can lower the filter cutoff, measured in octaves. At zero, the cutoff stays at the manual setting.">?</button>
+                  </span>
+                  <output data-ui="quantum-depth-value" for="rydberg-depth">0 octaves</output>
+                </div>
+                <input id="rydberg-depth" data-ui="quantum-depth" type="range" min="0" max="4" step="0.1" value="0" disabled>
+              </div>
+            </div>
+          </details>
+          <details class="sound-details">
+            <summary>Cross-modulation and space</summary>
+            <div class="music-sliders">
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-fm">FM depth</label>
+                  <button class="parameter-help" type="button" aria-label="Help for FM depth" data-parameter-help="Varies each note’s frequency with a sine wave at the nearest other pitch in the chord. Higher depth makes the added tones more prominent.">?</button>
+                  </span>
+                  <output data-ui="fm-value" for="rydberg-fm">0%</output>
+                </div>
+                <input id="rydberg-fm" data-ui="fm" type="range" min="0" max="100" step="1" value="0">
+              </div>
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-ring">Ring modulation</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Ring modulation" data-parameter-help="Blends in a signal made by multiplying the note by a sine wave at the nearest other pitch in the chord. This adds sum and difference tones.">?</button>
+                  </span>
+                  <output data-ui="ring-value" for="rydberg-ring">0%</output>
+                </div>
+                <input id="rydberg-ring" data-ui="ring" type="range" min="0" max="100" step="1" value="0">
+              </div>
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-reverb">Reverb mix</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Reverb mix" data-parameter-help="Blends the original sound with stereo reflections. Increasing it makes notes sound like they are playing in a space.">?</button>
+                  </span>
+                  <output data-ui="reverb-value" for="rydberg-reverb">0%</output>
+                </div>
+                <input id="rydberg-reverb" data-ui="reverb" type="range" min="0" max="100" step="1" value="0">
+              </div>
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-pan">Stereo pan</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Stereo pan" data-parameter-help="Moves the whole mix toward the left or right speaker. Centre balances the two sides.">?</button>
+                  </span>
+                  <output data-ui="pan-value" for="rydberg-pan">Centre</output>
+                </div>
+                <input id="rydberg-pan" data-ui="pan" type="range" min="-100" max="100" step="1" value="0">
+              </div>
+            </div>
+          </details>
         </section>
 
         <section class="panel controls library-panel" data-ui="midi-panel" aria-labelledby="midi-heading">
@@ -85,8 +274,11 @@
             <h2 id="midi-heading">MIDI playground</h2>
             <span class="subtle">5 original clips</span>
           </div>
+          <div class="parameter-name">
+            <label for="midi-example">Example MIDI clip</label>
+            <button class="parameter-help" type="button" aria-label="Help for Example MIDI clip" data-parameter-help="Pick a built-in MIDI clip, then select Load clip. Its notes determine which pitches are available at each step in MIDI playback.">?</button>
+          </div>
           <div class="example-picker">
-            <label class="sr-only" for="midi-example">Example MIDI clip</label>
             <select id="midi-example" data-ui="example" aria-describedby="example-description"></select>
             <button data-ui="load-example" type="button">Load clip</button>
             <button data-ui="surprise" class="quiet" type="button">Surprise me</button>
@@ -96,47 +288,79 @@
           <p data-ui="example-tip" class="clip-tip"></p>
           <details class="midi-import">
             <summary>Load your own MIDI</summary>
-            <label class="file-control"><span class="sr-only">Choose a MIDI file</span>
-              <input data-ui="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
-            </label>
+            <div class="file-control">
+              <span class="parameter-name">
+                <label for="rydberg-midi-file">Choose a MIDI file</label>
+                <button class="parameter-help" type="button" aria-label="Help for Choose a MIDI file" data-parameter-help="Load a .mid or .midi file from your device to use its notes and tempo in the sequencer.">?</button>
+              </span>
+              <input id="rydberg-midi-file" data-ui="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
+            </div>
           </details>
           <p data-ui="source" class="subtle source" aria-live="polite"></p>
           <div class="file-fields">
-            <label hidden>Track
-              <select data-ui="track"></select>
-            </label>
-            <label hidden><span data-ui="phrase-label">Phrase</span>
-              <input data-ui="phrase" type="number" aria-label="Phrase number" min="1" step="1" value="1">
-            </label>
+            <div class="parameter-field" hidden>
+              <span class="parameter-name">
+                <label for="rydberg-track">Track</label>
+                <button class="parameter-help" type="button" aria-label="Help for Track" data-parameter-help="Choose which track supplies notes when the loaded MIDI file contains multiple tracks.">?</button>
+              </span>
+              <select id="rydberg-track" data-ui="track"></select>
+            </div>
+            <div class="parameter-field" hidden>
+              <span class="parameter-name">
+                <label for="rydberg-phrase" data-ui="phrase-label">Phrase</label>
+                <button class="parameter-help" type="button" aria-label="Help for Phrase" data-parameter-help="Choose the eight-beat section of the selected MIDI track to play. The final phrase can be shorter.">?</button>
+              </span>
+              <input id="rydberg-phrase" data-ui="phrase" type="number" aria-label="Phrase number" min="1" step="1" value="1">
+            </div>
           </div>
         </section>
         <p data-ui="error" class="error" role="alert" hidden></p>
       </div>
 
       <div class="right-rail">
-        <section class="panel controls" aria-labelledby="evolution-heading">
+        <section class="panel controls" data-ui="atomic-controls" aria-labelledby="evolution-heading">
           <h2 id="evolution-heading">Evolution</h2>
-          <label class="check"><input data-ui="autonomous" type="checkbox"> Autonomous playback</label>
+          <div class="check">
+            <input id="rydberg-autonomous" data-ui="autonomous" type="checkbox">
+            <label for="rydberg-autonomous">Autonomous playback</label>
+            <button class="parameter-help" type="button" aria-label="Help for Autonomous playback" data-parameter-help="Plays notes directly from the evolving atomic state on a steady clock. Turn it off to use MIDI notes to guide playback.">?</button>
+          </div>
           <div data-ui="autonomous-controls" class="strength-controls" hidden>
-            <label class="evolution-control">Load experiment
-              <select data-ui="experiment">
+            <div class="evolution-control">
+              <span class="parameter-name">
+                <label for="rydberg-experiment">Load experiment</label>
+                <button class="parameter-help" type="button" aria-label="Help for Load experiment" data-parameter-help="Loads a preset atom layout, Hamiltonian, and starting state so you can hear a particular kind of quantum evolution.">?</button>
+              </span>
+              <select id="rydberg-experiment" data-ui="experiment">
                 <option value="">Choose a preset…</option>
                 <option value="scar">Many-body scar · 10 atoms</option>
                 <option value="superatoms">Superatoms · 1 + 2 + 3 atoms</option>
                 <option value="conductor">Quantum conductor · 5 atoms</option>
                 <option value="reversal">Quantum-controlled reversal · 6 atoms</option>
               </select>
-            </label>
-            <label class="evolution-control">Evolution duration (ΩT)
-              <input data-ui="evolution-duration" type="number" min="1" max="48" step="any" value="24" aria-describedby="autonomous-help">
-            </label>
-            <label class="evolution-control">Initial configuration
-              <input data-ui="initial-configuration" type="text" inputmode="numeric" maxlength="24" placeholder="All atoms off" aria-describedby="autonomous-help autonomous-error">
-            </label>
+            </div>
+            <div class="evolution-control">
+              <span class="parameter-name">
+                <label for="rydberg-duration">Evolution duration (ΩT)</label>
+                <button class="parameter-help" type="button" aria-label="Help for Evolution duration" data-parameter-help="Sets how far the quantum state evolves across 32 samples. Increase it to cover more simulated time between notes. Tempo controls the listening speed.">?</button>
+              </span>
+              <input id="rydberg-duration" data-ui="evolution-duration" type="number" min="1" max="48" step="any" value="24" aria-describedby="autonomous-help">
+            </div>
+            <div class="evolution-control">
+              <span class="parameter-name">
+                <label for="rydberg-initial-config">Initial configuration</label>
+                <button class="parameter-help" type="button" aria-label="Help for Initial configuration" data-parameter-help="Sets which atoms start excited. Enter one 0 or 1 per atom, lowest pitch first. Leave it blank to start with all atoms off.">?</button>
+              </span>
+              <input id="rydberg-initial-config" data-ui="initial-configuration" type="text" inputmode="numeric" maxlength="24" placeholder="All atoms off" aria-describedby="autonomous-help autonomous-error">
+            </div>
             <p id="autonomous-help" class="subtle">Enter one bit per atom, lowest pitch first. The clock samples every ΩT / 32. Sound samples leave the state intact.</p>
             <p id="autonomous-error" data-ui="autonomous-error" class="error" role="alert" hidden></p>
           </div>
-          <label class="evolution-control" for="rydberg-evolution">Hamiltonian
+          <div class="evolution-control">
+            <span class="parameter-name">
+              <label for="rydberg-evolution">Hamiltonian</label>
+              <button class="parameter-help" type="button" aria-label="Help for Hamiltonian" data-parameter-help="Chooses the physical rules for the atomic simulation, including how the drive and atom interactions shape the probabilities of different chords.">?</button>
+            </span>
             <select id="rydberg-evolution" data-ui="evolution" aria-describedby="evolution-help">
               <option value="resonant">Resonant blockade</option>
               <option value="detuned">Detuned blockade</option>
@@ -146,11 +370,44 @@
               <option value="rydberg">Full Rydberg</option>
               <option value="controlled">Quantum-controlled reversal</option>
             </select>
-          </label>
+          </div>
           <p id="evolution-help" data-ui="evolution-help" class="subtle" aria-live="polite"></p>
+          <figure class="drive-sketch" data-ui="drive-sketch" hidden>
+            <svg viewBox="0 0 300 103" role="img" aria-labelledby="drive-title" aria-describedby="drive-description">
+              <title id="drive-title" data-ui="drive-title"></title>
+              <desc id="drive-description" data-ui="drive-description"></desc>
+              <g class="drive-path">
+                <path class="pair-only" d="M52 44 L130 18 M52 50 L130 76"></path>
+                <path class="pair-only pair-paths" d="M170 18 L246 44 M170 76 L246 50"></path>
+                <path class="solo-only" d="M82 46 H212"></path>
+              </g>
+              <g class="drive-rest" transform="translate(32 47)">
+                <circle cx="-8" r="5.5"></circle><circle class="pair-only" cx="8" r="5.5"></circle>
+                <text y="22">Rest</text>
+              </g>
+              <g class="drive-first" transform="translate(150 18)">
+                <circle class="excited" cx="-8" r="5.5"></circle><circle class="pair-only" cx="8" r="5.5"></circle>
+                <text data-ui="drive-first" y="22"></text>
+              </g>
+              <g class="pair-only" transform="translate(150 76)">
+                <circle cx="-8" r="5.5"></circle><circle class="excited" cx="8" r="5.5"></circle>
+                <text data-ui="drive-second" y="22"></text>
+              </g>
+              <g class="pair-only drive-pair" transform="translate(266 47)">
+                <circle class="excited" cx="-8" r="5.5"></circle><circle class="excited" cx="8" r="5.5"></circle>
+                <path class="block-mark" d="M-16 8 L16 -8"></path>
+                <text y="22">Both notes</text>
+                <text class="drive-pair-status" data-ui="drive-pair-label" y="38"></text>
+              </g>
+            </svg>
+            <figcaption><strong data-ui="drive-scope"></strong> Filled dots mark excited atoms. Along each line the drive can flip one atom on or off. The Hamiltonian sets how the chances of these note patterns change between ticks.</figcaption>
+          </figure>
           <div class="strength-controls" data-ui="tail-controls" hidden>
             <div class="section-heading">
-              <label for="rydberg-tail-strength">Tail strength</label>
+              <span class="parameter-name">
+                <label for="rydberg-tail-strength">Tail strength</label>
+                <button class="parameter-help" type="button" aria-label="Help for Tail strength" data-parameter-help="Sets the strength of the long-range repulsion at the blockade radius. Set it to zero to recover resonant blockade.">?</button>
+              </span>
               <output data-ui="tail-value" for="rydberg-tail-strength">1 × Ω/2</output>
             </div>
             <input id="rydberg-tail-strength" data-ui="tail-strength" type="range" min="0" max="300" step="5" value="100" aria-describedby="tail-help">
@@ -158,7 +415,10 @@
           </div>
           <div class="strength-controls" data-ui="detuning-controls" hidden>
             <div class="section-heading">
-              <label for="global-detuning">Global detuning (Δ/Ω)</label>
+              <span class="parameter-name">
+                <label for="global-detuning">Global detuning (Δ/Ω)</label>
+                <button class="parameter-help" type="button" aria-label="Help for Global detuning (Δ/Ω)" data-parameter-help="Offsets the drive frequency from the atomic resonance, in units of the drive strength Ω. It changes how likely different excitations are.">?</button>
+              </span>
               <output data-ui="detuning-value" for="global-detuning">0</output>
             </div>
             <input id="global-detuning" data-ui="global-detuning" type="range" min="-100" max="200" step="5" value="0" aria-describedby="detuning-help">
@@ -166,7 +426,10 @@
           </div>
           <div class="strength-controls" data-ui="controller-controls" hidden>
             <div class="section-heading">
-              <label for="control-coupling">Controller coupling (g/Ω)</label>
+              <span class="parameter-name">
+                <label for="control-coupling">Controller coupling (g/Ω)</label>
+                <button class="parameter-help" type="button" aria-label="Help for Controller coupling (g/Ω)" data-parameter-help="Sets how strongly the silent controller qubit switches between the two drive directions. At zero, the chain follows ordinary resonant blockade.">?</button>
+              </span>
               <output data-ui="coupling-value" for="control-coupling">2</output>
             </div>
             <input id="control-coupling" data-ui="control-coupling" type="range" min="0" max="8" step="0.25" value="2" aria-describedby="controller-help">
@@ -174,9 +437,54 @@
           </div>
         </section>
 
+        <section class="panel controls" data-ui="photonic-controls" aria-labelledby="optics-heading" hidden>
+          <h2 id="optics-heading">Interferometer</h2>
+          <div class="evolution-control">
+            <span class="parameter-name">
+              <label for="photonic-preset">Circuit preset</label>
+              <button class="parameter-help" type="button" aria-label="Help for Circuit preset" data-parameter-help="Chooses the number of photons, optical modes, and pitches. Phrase presets measure a four-beat pattern at once. Autonomous uses each step’s result to prepare the next.">?</button>
+            </span>
+            <select id="photonic-preset" data-ui="photonic-preset">
+              <option value="three-photon">3 photons · 12 modes</option>
+              <option value="five-photon">5 photons · 24 modes</option>
+              <option value="autonomous">Autonomous · 19 chromatic pitches</option>
+            </select>
+          </div>
+          <div class="strength-controls" data-ui="photonic-phase-controls">
+            <div class="section-heading">
+              <span class="parameter-name">
+                <label for="photonic-phase">Phase spread</label>
+                <button class="parameter-help" type="button" aria-label="Help for Phase spread" data-parameter-help="Sets the spread of the optical phases in the interferometer. At 0° photons return to their input modes. Other settings change which notes occur together.">?</button>
+              </span>
+              <output for="photonic-phase" data-ui="photonic-phase-value">240°</output>
+            </div>
+            <input id="photonic-phase" data-ui="photonic-phase" type="range" min="0" max="360" step="1" value="240" aria-describedby="photonic-phase-help">
+            <p id="photonic-phase-help" class="subtle">At 0° photons exit through their input modes. Changing the phase spread changes which notes occur together.</p>
+          </div>
+          <div class="strength-controls" data-ui="photonic-mixing-controls" hidden>
+            <div class="section-heading">
+              <span class="parameter-name">
+                <label for="photonic-mixing">Neighbor mixing</label>
+                <button class="parameter-help" type="button" aria-label="Help for Neighbor mixing" data-parameter-help="Sets how strongly each beam splitter mixes neighboring pitches. At 0%, the starting chord repeats.">?</button>
+              </span>
+              <output for="photonic-mixing" data-ui="photonic-mixing-value">30%</output>
+            </div>
+            <input id="photonic-mixing" data-ui="photonic-mixing" type="range" min="0" max="50" step="1" value="30" aria-describedby="photonic-mixing-help">
+            <p id="photonic-mixing-help" class="subtle">Reflectivity of each splitter between neighboring pitches. At 0%, the starting chord repeats.</p>
+          </div>
+          <div class="check">
+            <input id="photonic-distinguishable" data-ui="photonic-distinguishable" type="checkbox">
+            <label for="photonic-distinguishable">Compare with distinguishable photons</label>
+            <button class="parameter-help" type="button" aria-label="Help for Compare with distinguishable photons" data-parameter-help="Uses the same circuit and single-photon probabilities while removing interference between photons. Compare which notes land together.">?</button>
+          </div>
+        </section>
+
         <section class="panel controls transport-panel" aria-labelledby="phase-heading">
           <div class="section-heading">
-            <h2 id="phase-heading" data-ui="transport-heading">Phase flip</h2>
+            <div class="parameter-name">
+              <h2 id="phase-heading" data-ui="transport-heading">Phase flip</h2>
+              <button class="parameter-help" type="button" data-ui="phase-parameter-help" aria-label="Help for Phase flip" data-parameter-help="Sets when the drive reverses during a MIDI phrase. A halfway flip can undo the evolution in resonant blockade when there is no measurement or dephasing.">?</button>
+            </div>
             <output data-ui="flip-value" for="rydberg-flip-point"></output>
           </div>
           <div data-ui="phase-controls" style="display: contents">
@@ -186,35 +494,46 @@
           <div class="timeline" data-ui="timeline" aria-hidden="true"></div>
           <div class="timeline-labels subtle" data-ui="timeline-labels"><span>Start</span><span>Ending readout</span></div>
           <p data-ui="flip-help" class="subtle"></p>
-          <label class="measurement-mode" data-ui="readout-controls">Readout mode
-            <select data-ui="measurement-mode">
+          <div class="measurement-mode" data-ui="readout-controls">
+            <span class="parameter-name">
+              <label for="rydberg-readout">Readout mode</label>
+              <button class="parameter-help" type="button" aria-label="Help for Readout mode" data-parameter-help="Quantum chain carries the wavefunction across loops. Fresh shots start from all atoms off for each readout. Weak measurement applies probes and fully measures the ending.">?</button>
+            </span>
+            <select id="rydberg-readout" data-ui="measurement-mode">
               <option value="chain">Quantum chain</option>
               <option value="fresh">Fresh shots</option>
               <option value="weak">Weak measurement</option>
             </select>
-          </label>
+          </div>
           <div class="strength-controls" data-ui="strength-controls" hidden>
             <p data-ui="chain-help" class="subtle" hidden>Full amplitudes and phases continue across loops. Boundary chords are sound samples; only the probes below measure the state. Set strength to 0% for coherent evolution.</p>
             <div class="section-heading">
-              <label for="rydberg-strength">Measurement strength</label>
+              <span class="parameter-name">
+                <label for="rydberg-strength">Measurement strength</label>
+                <button class="parameter-help" type="button" aria-label="Help for Measurement strength" data-parameter-help="Sets how strongly each intermediate probe disturbs the quantum state. At 0% it leaves the state intact. At 100% it fully measures each atom.">?</button>
+              </span>
               <output data-ui="strength-value" for="rydberg-strength">25%</output>
             </div>
             <input id="rydberg-strength" data-ui="strength" type="range" min="0" max="100" step="1" value="25" aria-describedby="strength-help">
             <p id="strength-help" class="subtle">0% leaves the state intact. 100% fully measures each atom.</p>
-            <label class="check" title="Each loop starts from the previous ending's fully measured atom configuration. Turn off to start each pass with all atoms off.">
-              <input data-ui="carry" type="checkbox" checked>
-              Carry measured ending into next loop
-            </label>
+            <div class="check">
+              <input id="rydberg-carry" data-ui="carry" type="checkbox" checked>
+              <label for="rydberg-carry">Carry measured ending into next loop</label>
+              <button class="parameter-help" type="button" aria-label="Help for Carry measured ending into next loop" data-parameter-help="Starts the next loop in the atom configuration measured at the end of the previous loop. Turn it off to start each loop with every atom off.">?</button>
+            </div>
           </div>
           <div class="transport">
             <button data-ui="play" class="primary" type="button">Play phrase</button>
             <button data-ui="live" type="button">Play live</button>
             <button data-ui="flip-now" class="flip-action" type="button" disabled>Flip now</button>
           </div>
-          <label class="check" data-ui="dephase-control">
-            <input data-ui="dephase" type="checkbox">
-            Dephase at flip
-          </label>
+          <p data-ui="photonic-tempo" class="subtle" hidden>120 BPM at 1×. Looping measures a new phrase each pass.</p>
+          <p data-ui="photonic-feedback-tempo" class="subtle" hidden>One shot per eighth note at 120 BPM (1×). The last chord feeds the next loop.</p>
+          <div class="check" data-ui="dephase-control">
+            <input id="rydberg-dephase" data-ui="dephase" type="checkbox">
+            <label for="rydberg-dephase">Dephase at flip</label>
+            <button class="parameter-help" type="button" aria-label="Help for Dephase at flip" data-parameter-help="Measures the atoms in the on/off basis when the drive flips, erasing their relative phases. This weakens the echo you can hear with coherent evolution.">?</button>
+          </div>
           <div class="ending" data-ui="ending-panel" aria-live="polite">
             <output data-ui="ending"></output>
             <span data-ui="rest" class="subtle"></span>
@@ -222,10 +541,14 @@
         </section>
       </div>
 
-        <section class="panel quantum-panel" aria-labelledby="quantum-heading">
+        <section class="panel quantum-panel" data-ui="atomic-state" aria-labelledby="quantum-heading">
           <div class="section-heading">
             <h2 id="quantum-heading">Live quantum state</h2>
-            <label class="check"><input data-ui="state-hold" type="checkbox">Hold view</label>
+            <div class="check">
+              <input id="rydberg-state-hold" data-ui="state-hold" type="checkbox">
+              <label for="rydberg-state-hold">Hold view</label>
+              <button class="parameter-help" type="button" aria-label="Help for Hold view" data-parameter-help="Freezes the state display while playback continues. Turn it off to see the latest readout.">?</button>
+            </div>
           </div>
           <p data-ui="state-status" class="subtle">Ready · press Play to watch the state</p>
           <div class="state-legend"><span><i class="legend-before"></i>Before readout</span><span><i class="legend-after"></i>After readout</span></div>
@@ -245,7 +568,134 @@
 
     </div>
 
-    <section class="panel guide" id="how-it-works" aria-labelledby="guide-heading">
+    </div>
+    <div id="reference" role="tabpanel" aria-labelledby="reference-tab" hidden>
+      <header class="reference-intro">
+        <h2>Physics reference</h2>
+        <p>Move an atom or mix two photons to see which notes can sound together. These examples have their own controls, so you can explore while your sequence plays.</p>
+      </header>
+      <section class="ref-experiment" aria-labelledby="ref-atoms-heading">
+        <div class="ref-controls">
+          <h3 id="ref-atoms-heading">When can two atoms play a chord?</h3>
+          <p>C4 and G4 start in their ground state. A drive can excite either atom. The Hamiltonian sets which states the drive connects and how their phases change. The bars show what you could hear on one tick.</p>
+          <label for="ref-model">Hamiltonian</label>
+          <select id="ref-model" aria-describedby="ref-rule"></select>
+          <p class="ref-rule" id="ref-rule"></p>
+          <label for="ref-spacing">Atom spacing <output for="ref-spacing" id="ref-spacing-value"></output></label>
+          <input type="range" id="ref-spacing" min="5" max="12" step="0.1" value="5.5" aria-describedby="ref-geometry">
+          <label for="ref-time">Evolution time <output for="ref-time" id="ref-time-value"></output></label>
+          <input type="range" id="ref-time" min="0" max="100" step="1" value="25" aria-describedby="ref-atom-odds">
+        </div>
+        <figure class="ref-figure">
+          <svg id="ref-board" class="ref-drawing" viewBox="0 0 380 140" role="img" aria-labelledby="ref-board-title ref-board-desc">
+            <title id="ref-board-title">Spacing between atoms C4 and G4</title>
+            <desc id="ref-board-desc">The atom spacing slider also moves G4 in this drawing.</desc>
+            <g id="ref-radius">
+              <circle cx="46" cy="72" id="ref-radius-arc" class="ref-radius-arc"></circle>
+              <text id="ref-radius-label" y="21" class="ref-small">Blockade radius</text>
+            </g>
+            <line id="ref-bond" x1="46" y1="72" y2="72" class="ref-bond"></line>
+            <g transform="translate(46 72)" class="ref-atom">
+              <circle r="19"></circle><text y="5">C4</text>
+            </g>
+            <g id="ref-moving-atom" class="ref-atom ref-movable">
+              <circle r="22" class="ref-hit"></circle><circle r="19"></circle><text y="5">G4</text>
+            </g>
+            <path id="ref-ruler" class="ref-ruler"></path>
+            <text id="ref-distance-label" y="126" text-anchor="middle" class="ref-small"></text>
+          </svg>
+          <figcaption id="ref-geometry"></figcaption>
+          <h4>Chance at this instant</h4>
+          <dl class="ref-odds" id="ref-atom-odds"></dl>
+        </figure>
+        <details class="ref-transitions">
+          <summary>How does this Hamiltonian connect the chords?</summary>
+          <div class="ref-transition-layout">
+            <div><p>Each box is a note outcome. Each line lets the drive flip one atom. When the pair is allowed, two paths lead from rest to C4 + G4, one through each single note.</p>
+              <p id="ref-transition-rule"></p></div>
+            <svg class="ref-states" viewBox="0 0 380 124" role="img" aria-labelledby="ref-states-title ref-transition-rule">
+              <title id="ref-states-title">Single-atom transitions between four configurations</title>
+              <path class="ref-drive-path" d="M65 62 L146 30 M65 62 L146 94"></path>
+              <path class="ref-drive-path" id="ref-pair-paths" d="M199 30 L280 62 M199 94 L280 62"></path>
+              <g class="ref-state-node"><rect x="9" y="48" width="57" height="28" rx="7"></rect><text x="37" y="67">Rest</text></g>
+              <g class="ref-state-node"><rect x="146" y="16" width="54" height="28" rx="7"></rect><text x="173" y="35">C4</text>
+                <rect x="146" y="80" width="54" height="28" rx="7"></rect><text x="173" y="99">G4</text></g>
+              <g class="ref-state-node" id="ref-pair-node"><rect x="280" y="48" width="91" height="28" rx="7"></rect><text x="325" y="67">C4 + G4</text></g>
+              <text x="325" y="97" id="ref-pair-label"></text>
+            </svg>
+          </div>
+        </details>
+      </section>
+      <section class="ref-experiment" aria-labelledby="ref-photons-heading">
+        <div class="ref-controls">
+          <h3 id="ref-photons-heading">Why can two photons leave together?</h3>
+          <p>Send one photon into each input of a beam splitter. To get one at each output, both can pass straight through or both can reflect. The amplitudes for these two alternatives have opposite signs.</p>
+          <label for="ref-mixing">Splitter reflectivity <output for="ref-mixing" id="ref-mixing-value"></output></label>
+          <input type="range" id="ref-mixing" min="0" max="100" step="1" value="50">
+          <label class="ref-check"><input type="checkbox" id="ref-distinct"> Compare with distinguishable photons</label>
+          <p class="ref-rule" id="ref-interference-rule"></p>
+          <p>In the instrument, Neighbor mixing connects adjacent pitches with splitters like this one. Phase spread changes the relative phases between two mixing stages in the phrase circuit.</p>
+        </div>
+        <figure class="ref-figure">
+          <svg class="ref-drawing" viewBox="0 0 380 140" role="img" aria-labelledby="ref-splitter-title ref-splitter-desc">
+            <title id="ref-splitter-title">Two paths through a beam splitter</title>
+            <desc id="ref-splitter-desc">The straight lines connect each input to the same output. The dashed paths cross to reach the other output.</desc>
+            <text x="18" y="22" class="ref-small">Inputs</text><text x="303" y="22" class="ref-small">Outputs</text>
+            <g id="ref-straight" class="ref-optical-path"><path d="M54 54 H308 M54 102 H308"></path></g>
+            <g id="ref-crossed" class="ref-optical-path ref-crossed"><path d="M54 54 H101 L261 102 H308 M54 102 H101 L261 54 H308"></path></g>
+            <g class="ref-photon"><circle cx="45" cy="54" r="7"></circle><circle cx="45" cy="102" r="7" id="ref-second-photon"></circle></g>
+            <text x="318" y="59">A</text><text x="318" y="107">B</text>
+          </svg>
+          <figcaption id="ref-interference"></figcaption>
+          <h4>Chance for each detector outcome</h4>
+          <dl class="ref-odds" id="ref-photon-odds"></dl>
+        </figure>
+      </section>
+      <section class="ref-reading" aria-labelledby="ref-readout-heading">
+        <h3 id="ref-readout-heading">From a quantum state to a sound</h3>
+        <div class="ref-reading-grid">
+          <div><h4>Choose a time</h4><p>Tempo sets the listening clock. On the atom board, evolution duration sets how far the state moves between ticks. A phase flip reverses the drive. At resonance, a halfway flip can bring an unprobed state back to its start.</p></div>
+          <div><h4>Read the notes</h4><p>Each atom contributes one bit. For C4 then G4, <strong>10</strong> plays C4, <strong>11</strong> plays both, and <strong>00</strong> rests. Each draw chooses a whole chord. Autonomous mode plays it directly. MIDI mode gates notes in the phrase.</p></div>
+          <div><h4>Shape the voice</h4><p>Photonic phrase mode assigns outputs to beats and pitches. Multiple photons in one cell accent a note. Oscillators, envelopes, FM and reverb shape the audio. The Rydberg filter can also follow mean excitation or the chance of a sounding chord.</p></div>
+        </div>
+      </section>
+      <h3 class="ref-guides-heading">Instrument guides</h3>
+      <details class="ref-guide" id="photonic-guide"><summary>Photonic circuits and playback</summary>
+    <section class="panel guide photonic-guide" aria-labelledby="photonic-guide-heading">
+      <h2 id="photonic-guide-heading">How the photon sequencer works</h2>
+      <div class="quick-start" data-ui="photonic-phrase-help">
+        <div>
+          <h3>Who sets the beat?</h3>
+          <p>The app defines four evenly spaced beats and labels every optical output with a beat and a pitch. The circuit preset gives each beat three or six pitches. You set the playback speed with <strong>Tempo</strong>. At 1×, the app starts beats at 0, 0.5, 1, and 1.5 seconds into the phrase. Beat numbers are labels in software, independent of photon arrival times.</p>
+        </div>
+        <div>
+          <h3>What does the measurement choose?</h3>
+          <p>One simulated measurement counts the photons in all output modes before the phrase plays. Those counts fill the grid at once. Occupied cells on the same beat sound together, multiple photons in one cell accent that note, and an empty row is a rest. With looping on, each new phrase uses a fresh measurement.</p>
+        </div>
+        <div>
+          <h3>What does phase spread change?</h3>
+          <p>Inside the interferometer, paths can reinforce or cancel one another. <strong>Phase spread</strong> changes the odds that particular notes occur together. The distinguishable-photon comparison keeps the same circuit and removes interference between photons. Try 0° to hear the input pattern, then increase the phase spread and listen for different chords and rests.</p>
+        </div>
+      </div>
+      <div class="quick-start" data-ui="photonic-feedback-help" hidden>
+        <div>
+          <h3>Start with a chord</h3>
+          <p>Each pitch from C4 through F♯5 has its own optical mode. Press Play to draw a three-note starting chord. Every pitch can occur, with more weight near the middle of the range and on major and minor triads.</p>
+        </div>
+        <div>
+          <h3>Measure and prepare again</h3>
+          <p>On each eighth note, the circuit mixes neighboring pitches. Three detected photons produce up to three notes. When photons share an output, the app accents that pitch and prepares the same photon count for the next shot.</p>
+        </div>
+        <div>
+          <h3>Carry through the loop</h3>
+          <p>The clock returns to beat 1 after eight steps. The final outcome is the next loop’s first input. Stop and press Play to draw a new starting chord. Set Neighbor mixing to 0% to hear the starting chord repeat.</p>
+        </div>
+      </div>
+    </section>
+
+      </details>
+      <details class="ref-guide" id="how-it-works"><summary>Rydberg playback, measurements and equations</summary>
+    <section class="panel guide" aria-labelledby="guide-heading">
       <div class="guide-heading">
         <h2 id="guide-heading">Play first. Explore the physics when you want.</h2>
         <p class="subtle">A short guide, with the equations tucked below.</p>
@@ -401,11 +851,14 @@
           <p><strong>Evolution duration (ΩT)</strong> sets the physical step between samples to <strong>ΩT / 32</strong>. The default ΩT of 24 gives a step of 0.75 in Ωt. <strong>Tempo</strong> changes only the audio interval, from 320 ms at 0.5× to 80 ms at 2×. If a tick is missed, the clock continues and the missed chord is silent.</p>
           <p>In <strong>MIDI playback</strong>, <strong>Play phrase</strong> uses the phase flip slider. In <strong>Play live</strong>, press <strong>Flip now</strong> while listening. <strong>Loop phrase</strong> repeats the selected MIDI pattern. The drive and flip timing restart each pass, and the state is held during the ending readout. Quantum chain carries the full state, and Weak measurement can carry its measured ending. Each new manual Play starts all atoms off.</p>
           <p><strong>Tempo</strong> scales the MIDI’s speed from 0.5× to 2×, including tempo changes in the file. Move it while playing to retime upcoming notes and keep the current position and quantum state. Sounding notes finish their current gate and release.</p>
-          <p><strong>Gate</strong> scales note length. In Autonomous playback the base length is one clock interval. In MIDI playback it is the portion of the source note within the half-beat. <strong>Release</strong> adds a fade of up to 500 ms, and <strong>Volume</strong> changes the overall level. Long gates or releases can overlap later notes. These settings shape the sound without changing the sampled quantum state.</p>
+          <p><strong>Attack</strong> sets the fade in and <strong>Release</strong> sets the fade out. <strong>Gate</strong> scales each retriggered note's length. In Autonomous playback the base length is one clock interval. In MIDI playback it is the portion of the source note within the half-beat. Choose <strong>Sustain</strong> in Autonomous playback to hold pitches through consecutive samples.</p>
+          <p>Under <strong>Voice and filter</strong>, quantum modulation follows the mean excitation or the probability of a non-rest result. Both use the probabilities already calculated at each readout. <strong>Cross-modulation and space</strong> adds FM, ring modulation, reverb, and stereo pan. These controls shape the sound from the same sampled quantum state.</p>
           </div>
         </details>
       </div>
     </section>
+      </details>
+    </div>
   </main>
 </body>
 </html>

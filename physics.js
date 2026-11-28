@@ -614,7 +614,7 @@
     return measureEnding ? { masks, rest } : { masks, rest, finalStates };
   }
 
-  const physics = { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
+  const physics = { evolutions, gridPoints, distance, blockade, blockadeDistance, unitsPerMicrometer, interactionPairs, buildPhysics, readout, restChance,
     rydbergBoardPoint, rydbergLayoutIssue, maxControlledAtoms,
     boardMask, basisSummary, freshReadout, weakReadouts };
   if (typeof module === 'object' && module.exports) module.exports = physics;

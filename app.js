@@ -5,6 +5,8 @@
   const { randomFor, createCycleRunner } = globalThis.RydbergAutonomous;
   const { parseMidi, tempoClock, midiLimits } = globalThis.RydbergMidi;
   const { clips, encodeMidi } = globalThis.RydbergExamples;
+  const photonics = globalThis.PhotonicSequencer;
+  const synthesis = globalThis.RydbergSynthesis;
   const root = document.getElementById('rydberg-music-game');
   const ui = Object.fromEntries([...root.querySelectorAll('[data-ui]')].map(element => [element.dataset.ui, element]));
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -14,6 +16,7 @@
   const phraseBeats = 8;
   const maxAtoms = 24;
   const { samplesPerCycle, sampleSeconds } = clock;
+  const feedbackLookahead = .5;
   const autonomousPitches = [48, 55, 60, 62, 64, 67, 69, 71];
   const demoNotes = [[48, 60, 64], [55, 60, 64, 67], [55, 62, 67, 71], [55, 60, 64, 69], [48, 60, 67], [55, 64, 67, 71], [48, 60, 64, 69], [55, 62, 67, 71]]
     .flatMap((chord, beat) => chord.map(pitch => ({ pitch, velocity: pitch < 60 ? 72 : 95, start: beat * 480, end: (beat + 1) * 480 })));
@@ -42,6 +45,8 @@
   let previewInitialMask = 0;
   let previewInitialStates = null;
   let autonomousInitialMask = 0;
+  let photonicDistribution;
+  let photonicGrid;
 
   function makePhrase({ division }, track, number, { added, removed }) {
     const start = (number - 1) * phraseBeats * division;
@@ -159,15 +164,23 @@
 
   const isAutonomous = () => ui.autonomous.checked;
   const isControlled = () => ui.evolution.value === 'controlled';
+  const isPhotonic = () => ui.instrument.value === 'photonic';
+  const selectedPhotonicPreset = () => photonics.presets[ui['photonic-preset'].value];
 
   function reflectPlayback() {
     const autonomous = isAutonomous();
+    const photonic = isPhotonic();
+    ui.workspace.classList.toggle('photonic-workspace', photonic);
+    for (const key of ['atomic-field', 'atomic-controls', 'atomic-state', 'rydberg-guide-link']) ui[key].hidden = photonic;
+    for (const key of ['photonic-field', 'photonic-controls', 'photonic-guide-link']) ui[key].hidden = !photonic;
+    reflectPhotonicTempo();
     ui['autonomous-controls'].hidden = !autonomous;
-    for (const key of ['midi-panel', 'loop-toggle', 'demo', 'phase-controls', 'flip-value', 'flip-help', 'timeline', 'timeline-labels',
-      'readout-controls', 'dephase-control', 'ending-panel', 'live', 'flip-now']) ui[key].hidden = autonomous;
+    ui['loop-toggle'].hidden = autonomous && !photonic;
+    for (const key of ['midi-panel', 'demo', 'phase-controls', 'phase-parameter-help', 'flip-value', 'flip-help', 'timeline', 'timeline-labels',
+      'readout-controls', 'dephase-control', 'ending-panel', 'live', 'flip-now']) ui[key].hidden = autonomous || photonic;
     reflectMeasurementControls();
-    ui['transport-heading'].textContent = autonomous ? 'Playback' : 'Phase flip';
-    ui.play.textContent = autonomous ? 'Play' : 'Play phrase';
+    ui['transport-heading'].textContent = autonomous || photonic ? 'Playback' : 'Phase flip';
+    ui.play.textContent = autonomous && !photonic ? 'Play' : 'Play phrase';
     ui['autonomous-error'].textContent = '';
     ui['autonomous-error'].hidden = true;
     reflectMusicalControls();
@@ -244,15 +257,53 @@
   const selectedVolume = () => Number(ui.volume.value) / 100;
   const selectedTempo = () => Number(ui.tempo.value) / 100;
 
+  const synthesisRanges = {
+    attack: [1, 250], cutoff: [0, 100], resonance: [0, 12], 'quantum-depth': [0, 4],
+    fm: [0, 100], ring: [0, 100], reverb: [0, 100], pan: [-100, 100],
+  };
+  const synthesisChoices = {
+    waveform: ['triangle', 'sine', 'square', 'sawtooth'],
+    articulation: ['retrigger', 'sustain'],
+    'quantum-source': ['off', 'population', 'activity'],
+  };
+  const noteSettings = () => ({
+    attack: Number(ui.attack.value) / 1000, gate: selectedGate(), release: selectedRelease(),
+    waveform: ui.waveform.value, fm: Number(ui.fm.value) / 100, ring: Number(ui.ring.value) / 100,
+  });
+  const outputSettings = () => ({
+    volume: selectedVolume(), cutoff: Number(ui.cutoff.value), resonance: Number(ui.resonance.value),
+    quantumSource: isPhotonic() ? 'off' : ui['quantum-source'].value, quantumDepth: Number(ui['quantum-depth'].value),
+    reverb: Number(ui.reverb.value) / 100, pan: Number(ui.pan.value) / 100,
+  });
+
   function reflectMusicalControls() {
     ui['tempo-value'].textContent = `${selectedTempo()}×`;
-    ui.tempo.setAttribute('aria-valuetext', `${selectedTempo()} times the ${isAutonomous() ? 'base sample rate' : 'original MIDI tempo'}`);
+    const tempoBasis = isPhotonic() ? 'base tempo of 120 BPM' : isAutonomous() ? 'base sample rate' : 'original MIDI tempo';
+    ui.tempo.setAttribute('aria-valuetext', `${selectedTempo()} times the ${tempoBasis}`);
     ui['gate-value'].textContent = `${ui.gate.value}%`;
     ui['release-value'].textContent = `${ui.release.value} ms`;
     ui['volume-value'].textContent = Number(ui.volume.value) === 0 ? 'Muted' : `${ui.volume.value}%`;
     ui.gate.setAttribute('aria-valuetext', `${ui.gate.value} percent note length`);
     ui.release.setAttribute('aria-valuetext', `${ui.release.value} milliseconds`);
     ui.volume.setAttribute('aria-valuetext', ui['volume-value'].textContent);
+    const canSustain = isAutonomous() && !isPhotonic();
+    ui['articulation-control'].hidden = ui['articulation-help'].hidden = !canSustain;
+    ui.gate.disabled = canSustain && ui.articulation.value === 'sustain';
+    ui['quantum-source-control'].hidden = ui['quantum-depth-control'].hidden = isPhotonic();
+    ui['quantum-depth'].disabled = ui['quantum-source'].value === 'off';
+    const pan = Number(ui.pan.value);
+    const values = {
+      attack: `${ui.attack.value} ms`,
+      cutoff: `${Math.round(synthesis.cutoffFor(Number(ui.cutoff.value))).toLocaleString('en-US')} Hz`,
+      resonance: `${ui.resonance.value} dB`,
+      'quantum-depth': `${ui['quantum-depth'].value} ${Number(ui['quantum-depth'].value) === 1 ? 'octave' : 'octaves'}`,
+      fm: `${ui.fm.value}%`, ring: `${ui.ring.value}%`, reverb: `${ui.reverb.value}%`,
+      pan: pan === 0 ? 'Centre' : `${Math.abs(pan)}% ${pan < 0 ? 'left' : 'right'}`,
+    };
+    for (const [name, value] of Object.entries(values)) {
+      ui[`${name}-value`].textContent = value;
+      ui[name].setAttribute('aria-valuetext', value);
+    }
   }
 
   function reflectExample() {
@@ -337,10 +388,10 @@
   function reflectMeasurementControls() {
     const weak = selectedStrength() !== null;
     const chain = ui['measurement-mode'].value === 'chain';
-    ui['strength-controls'].hidden = isAutonomous() || !weak;
+    ui['strength-controls'].hidden = isAutonomous() || isPhotonic() || !weak;
     ui.carry.parentElement.hidden = chain;
     ui['chain-help'].hidden = !chain;
-    ui.dephase.parentElement.hidden = weak;
+    ui.dephase.parentElement.hidden = weak || isAutonomous() || isPhotonic();
     ui['strength-value'].textContent = `${ui.strength.value}%`;
     ui.strength.setAttribute('aria-valuetext', `${ui.strength.value} percent`);
   }
@@ -395,6 +446,10 @@
     const fullRydberg = evolution === 'rydberg';
     const controlled = isControlled();
     const tails = longRange ? interactionPairs(points, selectedTailStrength()) : [];
+    quantumView.drawDriveSketch(phrase.pitches, {
+      blocked: evolutions[evolution].blockade && Boolean(graph.blocked[0] & 2),
+      shifted: fullRydberg || tails.some(({ a, b }) => a === 0 && b === 1),
+    });
     // Pair energies depend on the actual distances, even while blockade edges
     // remain unchanged. Include coordinates and strength in cache invalidation.
     const detuning = fullRydberg ? selectedDetuning() : 0;
@@ -569,9 +624,116 @@
     showPhrase();
   }
 
+  function createPhotonicGrid() {
+    const { pitches, photons, feedback } = selectedPhotonicPreset();
+    const modes = feedback ? pitches.length : photonics.beatCount * pitches.length;
+    ui['photonic-size'].textContent = `${photons} photons · ${modes} modes · local simulation`;
+    ui['photonic-table'].hidden = Boolean(feedback);
+    ui['photonic-steps'].hidden = !feedback;
+    if (feedback) {
+      photonicGrid = Array.from({ length: photonics.feedbackSteps }, (_, step) => {
+        const row = document.createElement('li');
+        const label = document.createElement('span');
+        label.className = 'subtle';
+        label.textContent = `${1 + Math.floor(step / 2)}${step % 2 ? ' & offbeat' : ''}`;
+        const notes = document.createElement('strong');
+        row.append(label, notes);
+        return { row, notes };
+      });
+      ui['photonic-steps'].replaceChildren(...photonicGrid.map(({ row }) => row));
+      return;
+    }
+    function heading(label, scope) {
+      const cell = document.createElement('th');
+      cell.setAttribute('scope', scope);
+      cell.textContent = label;
+      return cell;
+    }
+    ui['photonic-pitch-head'].replaceChildren(heading('Beat', 'col'), ...pitches.map(pitch => heading(noteName(pitch), 'col')));
+    photonicGrid = Array.from({ length: photonics.beatCount }, (_, beat) => {
+      const row = document.createElement('tr');
+      const cells = pitches.map(() => document.createElement('td'));
+      row.append(heading(beat + 1, 'row'), ...cells);
+      return { row, cells };
+    });
+    ui['photonic-grid'].replaceChildren(...photonicGrid.map(({ row }) => row));
+  }
+
+  function drawPhotonicGrid(shot, number) {
+    for (const [beat, { cells }] of photonicGrid.entries()) {
+      cells.forEach((cell, pitch) => {
+        const count = shot?.occupations[beat * cells.length + pitch] ?? 0;
+        cell.textContent = count || '–';
+        cell.setAttribute('aria-label', `${count} ${count === 1 ? 'photon' : 'photons'}`);
+        cell.classList.toggle('occupied', count > 0);
+      });
+    }
+    ui['photonic-status'].textContent = shot
+      ? `Measurement ${number} · ${(100 * shot.probability).toPrecision(3)}% probability for this outcome`
+      : 'Press Play phrase to measure the output.';
+  }
+
+  function reflectPhotonicControls() {
+    const feedback = Boolean(selectedPhotonicPreset().feedback);
+    for (const key of ['photonic-mixing-controls', 'photonic-feedback-help', 'photonic-feedback-input']) ui[key].hidden = !feedback;
+    for (const key of ['photonic-phase-controls', 'photonic-phrase-help']) ui[key].hidden = feedback;
+    reflectPhotonicTempo();
+    ui['photonic-phase-value'].textContent = `${ui['photonic-phase'].value}°`;
+    ui['photonic-phase'].setAttribute('aria-valuetext', `${ui['photonic-phase'].value} degrees`);
+    ui['photonic-mixing-value'].textContent = `${ui['photonic-mixing'].value}%`;
+    ui['photonic-mixing'].setAttribute('aria-valuetext', `${ui['photonic-mixing'].value} percent reflectivity`);
+    photonicDistribution = null;
+    if (feedback) clearFeedbackGrid();
+    else drawPhotonicGrid();
+  }
+
+  function reflectPhotonicTempo() {
+    const feedback = selectedPhotonicPreset().feedback;
+    ui['photonic-tempo'].hidden = !isPhotonic() || Boolean(feedback);
+    ui['photonic-feedback-tempo'].hidden = !isPhotonic() || !feedback;
+  }
+
+  function clearFeedbackGrid() {
+    for (const { row, notes } of photonicGrid) {
+      row.setAttribute('aria-current', 'false');
+      notes.textContent = '–';
+    }
+    ui['photonic-feedback-input'].textContent = '';
+    ui['photonic-status'].textContent = 'Press Play phrase to start a new chain.';
+  }
+
+  function feedbackChord(occupations, pitches) {
+    return pitches.flatMap((pitch, mode) => {
+      const count = occupations[mode];
+      return count ? [noteName(pitch) + (count > 1 ? ` ×${count}` : '')] : [];
+    }).join(' + ');
+  }
+
+  function preparePhotonicPass(take) {
+    take.photonicShot = take.distribution.sample(Math.random());
+    take.photonicSlots = photonics.phrase(take.photonicShot.occupations, take.pitches);
+  }
+
+  function changeInstrument() {
+    stop();
+    fileRequest++;
+    ui.file.value = '';
+    ui['pass-status'].hidden = true;
+    showError('');
+    reflectPlayback();
+    if (isPhotonic()) ui.play.disabled = false;
+    else showPhrase();
+    save();
+  }
+
   function restore() {
     try {
       const saved = JSON.parse(localStorage.getItem('rydberg-sequencer-v1'));
+      if (saved?.instrument === 'photonic') ui.instrument.value = 'photonic';
+      ui['photonic-preset'].value = Object.hasOwn(photonics.presets, saved?.photonicPreset) ? saved.photonicPreset : photonics.defaultPreset;
+      if (Number.isFinite(saved?.photonicPhase)) ui['photonic-phase'].value = clamp(saved.photonicPhase, 0, 360);
+      if (Number.isFinite(saved?.photonicMixing)) ui['photonic-mixing'].value = clamp(saved.photonicMixing, 0, 50);
+      ui['photonic-distinguishable'].checked = saved?.photonicDistinguishable === true;
       ui.autonomous.checked = saved?.autonomous === true;
       if (Number.isFinite(saved?.omegaT) && saved.omegaT >= 1 && saved.omegaT <= 48) {
         ui['evolution-duration'].value = saved.omegaT;
@@ -594,6 +756,14 @@
       if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 500);
       if (Number.isFinite(saved?.volume)) ui.volume.value = clamp(saved.volume, 0, 100);
       if (Number.isFinite(saved?.tempo)) ui.tempo.value = clamp(saved.tempo, 50, 200);
+      for (const [name, [min, max]] of Object.entries(synthesisRanges)) {
+        const value = saved?.synthesis?.[name];
+        if (Number.isFinite(value)) ui[name].value = clamp(value, min, max);
+      }
+      for (const [name, choices] of Object.entries(synthesisChoices)) {
+        const value = saved?.synthesis?.[name];
+        if (choices.includes(value)) ui[name].value = value;
+      }
       if (Array.isArray(saved?.added)) demoSetup.added = new Set(saved.added.filter(isPitch).slice(0, maxAtoms));
       if (Array.isArray(saved?.removed)) demoSetup.removed = new Set(saved.removed.filter(isPitch));
       for (const [key, point] of Object.entries(saved?.positions || {})) {
@@ -613,11 +783,17 @@
     reflectEvolution();
     reflectPlayback();
     setSong(demo);
+    if (isPhotonic()) ui.play.disabled = false;
+    createPhotonicGrid();
+    reflectPhotonicControls();
   }
 
   function save() {
     try {
       localStorage.setItem('rydberg-sequencer-v1', JSON.stringify({
+        instrument: ui.instrument.value, photonicPreset: ui['photonic-preset'].value,
+        photonicPhase: Number(ui['photonic-phase'].value), photonicMixing: Number(ui['photonic-mixing'].value),
+        photonicDistinguishable: ui['photonic-distinguishable'].checked,
         autonomous: isAutonomous(), omegaT: Number(ui['evolution-duration'].value),
         initialConfiguration: ui['initial-configuration'].value,
         autonomousPitches: [...autonomousSetup.added],
@@ -631,6 +807,10 @@
         controlCoupling: selectedCoupling(),
         gate: Number(ui.gate.value), release: Number(ui.release.value), volume: Number(ui.volume.value),
         tempo: Number(ui.tempo.value),
+        synthesis: Object.fromEntries([
+          ...Object.keys(synthesisRanges).map(name => [name, Number(ui[name].value)]),
+          ...Object.keys(synthesisChoices).map(name => [name, ui[name].value]),
+        ]),
         positions: Object.fromEntries(demoSetup.positions), added: [...demoSetup.added], removed: [...demoSetup.removed],
       }));
     } catch {
@@ -641,29 +821,6 @@
   function showError(message) {
     ui.error.textContent = message;
     ui.error.hidden = !message;
-  }
-
-  function synth(output, start, noteOff, end, { pitch, velocity }, count) {
-    const oscillator = audio.createOscillator();
-    const envelope = audio.createGain();
-    oscillator.type = 'triangle';
-    oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
-    const duration = noteOff - start;
-    const peak = .16 * (velocity / 127) / Math.sqrt(count);
-    envelope.gain.setValueAtTime(0, start);
-    envelope.gain.linearRampToValueAtTime(peak, start + Math.min(.009, duration * .24));
-    envelope.gain.setValueAtTime(peak * .62, start + duration * .55);
-    if (end > noteOff) envelope.gain.setValueAtTime(peak * .62, noteOff);
-    envelope.gain.linearRampToValueAtTime(0, end);
-    oscillator.connect(envelope).connect(output);
-    oscillator.start(start);
-    oscillator.stop(end);
-    oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
-    return () => {
-      oscillator.stop(audio.currentTime);
-      oscillator.disconnect();
-      envelope.disconnect();
-    };
   }
 
   function clearSound() {
@@ -678,8 +835,20 @@
     clearInterval(ended.timer);
     cancelAnimationFrame(ended.frame);
     ended.runner?.close();
-    ended.output?.disconnect();
-    ui.play.textContent = isAutonomous() ? 'Play' : 'Play phrase';
+    ended.sustain?.stop();
+    for (const slot of ended.scheduled) {
+      if (!slot.bus) continue;
+      for (const voice of slot.voices) if (voice.end > audio.currentTime) voice.cancel?.();
+      slot.bus.disconnect();
+    }
+    ended.effects?.disconnect();
+    ui.articulation.disabled = false;
+    ui.play.textContent = ended.autonomous ? 'Play' : 'Play phrase';
+    if (ended.photonic) {
+      ui['photonic-preset'].disabled = ui['photonic-phase'].disabled = ui['photonic-mixing'].disabled = ui['photonic-distinguishable'].disabled = false;
+      for (const { row } of photonicGrid) row.setAttribute('aria-current', 'false');
+      return;
+    }
     ui.live.textContent = 'Play live';
     ui['flip-now'].disabled = true;
     ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = false;
@@ -697,23 +866,38 @@
   const sourceAt = (take, time) => take.anchorSource + (time - take.anchorAudio) * take.rate;
   const audioAt = (take, time) => take.anchorAudio + (time - take.anchorSource) / take.rate;
 
-  function discardFutureSlots(take, now) {
-    const future = take.scheduled.findIndex(slot => slot.pass === take.pass && slot.time > now);
+  function discardFutureSlots(take, now, keepSettings = false) {
+    const future = take.scheduled.findIndex(slot => (take.feedback || slot.pass === take.pass) && slot.time > now);
     if (future === -1) return;
     const queued = take.scheduled.splice(future);
     take.next = queued[0].index;
-    for (const slot of queued) {
-      for (const voice of slot.voices) voice.cancel();
-      slot.bus.disconnect();
+    for (const slot of queued.reverse()) {
+      if (keepSettings) take.retimedSound.set(slot.index, { pass: slot.pass, settings: slot.settings });
+      slot.undo?.();
+      for (const voice of slot.voices) voice.cancel?.();
+      slot.bus?.disconnect();
     }
   }
 
-  function timedVoice(take, voice, now, gate, release) {
+  function slotSettings(take, index, pass) {
+    const queued = take.retimedSound.get(index);
+    take.retimedSound.delete(index);
+    return queued?.pass === pass ? queued.settings : noteSettings();
+  }
+
+  function timedVoice(take, voice, now, settings) {
+    const { gate, release } = settings;
     const tick = audioAt(take, voice.time);
-    const start = take.autonomous ? tick : Math.max(now + .003, tick);
-    const noteOff = audioAt(take, voice.time + voice.duration * gate);
+    const scheduledOff = audioAt(take, voice.time + voice.duration * gate);
+    let start = take.autonomous || take.feedback ? tick : Math.max(now + .003, tick);
+    let noteOff = scheduledOff;
+    if (take.feedback && tick < now - 1e-8) {
+      // Recover the current chord after a stall, within its remaining step.
+      start = now + .003;
+      noteOff = Math.min(start + (scheduledOff - tick), audioAt(take, voice.time + voice.duration));
+    }
     if (noteOff - start <= .004) return null;
-    return { ...voice, start, noteOff, end: noteOff + release, gate, release };
+    return { ...voice, ...settings, start, noteOff, end: noteOff + release };
   }
 
   function changeTempo() {
@@ -723,20 +907,23 @@
     const position = sourceAt(take, now);
     // Keep the initial audio lead-in fixed, even if the slider is moved before
     // the first readout. After that, anchor the new rate at the current position.
-    if (position >= 0 || take.pass > 1 && take.autonomous) {
+    if (position >= 0 || take.pass > 1 && (take.autonomous || take.photonic)) {
       take.anchorSource = position;
       take.anchorAudio = now;
     }
+    const previousRate = take.rate;
     take.rate = selectedTempo();
-    discardFutureSlots(take, now);
+    discardFutureSlots(take, now, true);
+    take.sustain?.retime(now, previousRate / take.rate);
     for (const slot of take.scheduled) {
-      if (slot.pass !== take.pass) continue;
+      if (!slot.bus) continue;
+      if (!take.feedback && slot.pass !== take.pass) continue;
       slot.voices = slot.voices.flatMap(voice => {
         if (voice.start <= now) return [voice];
         voice.cancel();
-        const updated = timedVoice(take, voice, now, voice.gate, voice.release);
+        const updated = timedVoice(take, voice, now, slot.settings);
         if (!updated) return [];
-        updated.cancel = synth(slot.bus, updated.start, updated.noteOff, updated.end, updated, slot.voices.length);
+        updated.cancel = synthesis.trigger(audio, slot.bus, updated, slot.voices);
         return [updated];
       });
       slot.end = slot.voices.reduce((end, voice) => Math.max(end, voice.end), slot.time);
@@ -744,7 +931,34 @@
     schedule(take);
   }
 
-  function showQuantumState(take, now) {
+  function showReadout(take, now) {
+    if (take.photonic) {
+      if (take.feedback) {
+        const elapsed = sourceAt(take, now);
+        if (elapsed < 0) return;
+        const steps = photonics.feedbackSteps;
+        const index = Math.min((take.lastFeedbackBar + 1) * steps - 1, feedbackIndex(elapsed));
+        const bar = Math.floor(index / steps);
+        const step = index % steps;
+        const slots = take.feedbackBars.get(bar);
+        if (!slots || take.shownPass === bar + 1 && take.shownStep === step) return;
+        for (const [index, { row, notes }] of photonicGrid.entries()) {
+          row.setAttribute('aria-current', index === step ? 'step' : 'false');
+          notes.textContent = index <= step ? feedbackChord(slots[index].shot.occupations, take.pitches) : '–';
+        }
+        const { input, shot } = slots[step];
+        ui['photonic-feedback-input'].textContent = `Input · ${feedbackChord(input, take.pitches)}`;
+        ui['photonic-status'].textContent = `Loop ${bar + 1} · Step ${step + 1} of ${steps} · ${(100 * shot.probability).toPrecision(3)}% for this outcome`;
+        take.shownPass = bar + 1;
+        take.shownStep = step;
+        return;
+      }
+      if (take.shownPass !== take.pass && sourceAt(take, now) >= 0) {
+        drawPhotonicGrid(take.photonicShot, take.pass);
+        take.shownPass = take.pass;
+      }
+      return;
+    }
     const index = Math.min(take.autonomous ? samplesPerCycle - 1 : Infinity,
       phrase.slots.findLastIndex(slot => slot.time <= sourceAt(take, now)));
     if (index < 0) return;
@@ -758,60 +972,110 @@
       });
       frame = take.stateSnapshots[index];
     }
+    take.effects.observe(frame.before);
     quantumView.observe(index, frame);
   }
 
-  function schedule(take) {
-    let now = audio.currentTime;
-    showQuantumState(take, now);
-    now = audio.currentTime;
-    const endOfPass = audioAt(take, take.duration);
-    if (now >= endOfPass || take.autonomous && take.next >= samplesPerCycle && endOfPass <= now + .065) {
-      if (!take.autonomous && !ui.loop.checked) {
-        const soundEnd = take.scheduled.reduce((end, slot) => Math.max(end, slot.end), endOfPass);
-        if (now >= soundEnd) stop(true);
-        return;
-      }
-      const previous = take.chain || take.carry ? trajectoryForTake(take) : null;
-      const measuredEnding = take.carry ? previous.masks.at(-1) : 0;
-      // Keep the repeat on the audio clock even when a timer runs late.
-      const cycles = Math.max(1, Math.floor(sourceAt(take, now) / take.duration));
-      let quantumEnding = take.chain ? previous.finalStates : null;
-      let seed;
-      if (take.runner) {
-        const target = take.pass + cycles;
-        if (!take.future.result) return;
-        if (take.future.pass !== target) {
-          prefetchCycle(take, target, cycles - 1);
-          return;
-        }
-        take.cycle = take.future.result;
-        seed = take.future.seed;
-      } else if (take.autonomous && cycles > 1) {
-        // Silent missed cycles still evolve for the full elapsed physical time.
-        quantumEnding = physics.components.map(({ model }, i) => model.advance(quantumEnding[i], cycles - 1));
-      }
-      take.anchorSource -= cycles * take.duration;
-      take.next = 0;
-      take.pass += take.autonomous ? cycles : 1;
-      preparePass(take, measuredEnding, quantumEnding, seed);
-      if (take.runner) prefetchCycle(take, take.pass + 1);
-      else if (take.autonomous) trajectoryForTake(take);
-      if (take.live) {
-        take.flipPoint = null;
-        ui['flip-now'].disabled = sourceAt(take, now) >= phrase.seconds;
-      }
-      drawTakeEnding(take);
-      now = audio.currentTime;
+  const feedbackIndex = time => Math.floor((time + 1e-9) / photonics.feedbackStepSeconds);
+
+  function prepareFeedbackBars(take, currentBar, lastBar) {
+    for (const bar of take.feedbackBars.keys()) {
+      if (bar < currentBar) take.feedbackBars.delete(bar);
     }
-    // Keep sounding release tails connected across loop boundaries. Remove
-    // completed buses so even indefinitely looping playback stays bounded.
+    // Still consume each shot after a long stall. Bound work per callback.
+    const through = Math.min(lastBar, take.feedbackThrough + 8);
+    while (take.feedbackThrough < through) {
+      const bar = ++take.feedbackThrough;
+      const slots = photonics.feedbackPhrase(take.photonicInput, take.transfer, take.distinguishable, Math.random);
+      take.photonicInput = slots.at(-1).shot.occupations;
+      if (bar >= currentBar) take.feedbackBars.set(bar, slots);
+    }
+  }
+
+  function scheduleFeedback(take) {
+    // Bar generation, queued audio and the displayed step have separate
+    // cursors. Looking ahead across a bar never advances the playhead.
+    const now = audio.currentTime;
+    pruneSound(take, now);
+    const steps = photonics.feedbackSteps;
+    const lastIndex = (take.lastFeedbackBar + 1) * steps - 1;
+    const current = Math.max(0, feedbackIndex(sourceAt(take, now)));
+    const horizon = Math.min(lastIndex, feedbackIndex(sourceAt(take, now + feedbackLookahead)));
+    prepareFeedbackBars(take, Math.floor(Math.min(current, lastIndex) / steps), Math.floor(horizon / steps));
+    if (current > lastIndex) {
+      showReadout(take, now);
+      if (!take.scheduled.length && now >= take.playedThrough + take.effects.tail() &&
+          take.feedbackThrough >= take.lastFeedbackBar) stop(true);
+      return;
+    }
+
+    take.next = Math.max(take.next, current);
+    while (take.next <= horizon) {
+      const index = take.next;
+      const bar = Math.floor(index / steps);
+      const slot = take.feedbackBars.get(bar)?.[index % steps];
+      if (!slot) break;
+      take.next++;
+      const slotNow = audio.currentTime;
+      if (index < feedbackIndex(sourceAt(take, slotNow))) continue;
+      const time = index * photonics.feedbackStepSeconds;
+      const settings = slotSettings(take, index, bar + 1);
+      const voices = slot.voices.map(voice => timedVoice(take, { ...voice, time }, slotNow, settings)).filter(Boolean);
+      if (voices.length) queueVoices(take, index, audioAt(take, time), voices, settings, bar + 1);
+    }
+    showReadout(take, audio.currentTime);
+  }
+
+  function pruneSound(take, now) {
+    // Keep release tails across loop boundaries and retire completed buses.
+    take.sustain?.prune(now);
     take.scheduled = take.scheduled.filter(slot => {
       if (slot.end > now) return true;
-      slot.bus.disconnect();
+      if (slot.voices.length) take.playedThrough = Math.max(take.playedThrough, slot.end);
+      slot.bus?.disconnect();
       return false;
     });
-    const slots = phrase.slots;
+  }
+
+  function queueVoices(take, index, time, voices, settings, pass = take.pass) {
+    const bus = audio.createGain();
+    bus.connect(take.effects.input);
+    take.scheduled.push({ index, pass, time, end: voices.reduce((end, voice) => Math.max(end, voice.end), time), voices, settings, bus });
+    for (const voice of voices) {
+      voice.cancel = synthesis.trigger(audio, bus, voice, voices);
+    }
+  }
+
+  function schedule(take) {
+    if (take.feedback) return scheduleFeedback(take);
+    let now = audio.currentTime;
+    showReadout(take, now);
+    now = audio.currentTime;
+    const endOfPass = audioAt(take, take.duration);
+    const lookAhead = endOfPass <= now + .065;
+    const prequeue = take.autonomous && take.next >= samplesPerCycle ||
+      take.photonic && ui.loop.checked && take.next >= take.photonicSlots.length;
+    if (now >= endOfPass || prequeue && lookAhead) {
+      if (!take.autonomous && !ui.loop.checked) {
+        pruneSound(take, now);
+        const soundEnd = take.scheduled.reduce((end, slot) => slot.voices.length ? Math.max(end, slot.end) : end, take.playedThrough);
+        if (now >= Math.max(endOfPass, soundEnd + take.effects.tail())) stop(true);
+        return;
+      }
+      // Keep the repeat on the audio clock even when a timer runs late.
+      const cycles = Math.max(1, Math.floor(sourceAt(take, now) / take.duration));
+      if (take.photonic) {
+        take.anchorSource -= cycles * take.duration;
+        take.next = 0;
+        take.pass++;
+        preparePhotonicPass(take);
+      } else {
+        if (!advanceAtomicPass(take, cycles)) return;
+      }
+      now = audio.currentTime;
+    }
+    pruneSound(take, now);
+    const slots = take.photonic ? take.photonicSlots : phrase.slots;
     const limit = take.autonomous ? samplesPerCycle : slots.length;
     let voicesAvailable = take.autonomous ? Infinity : midiLimits.scheduledVoices -
       take.scheduled.reduce((count, slot) => count + slot.voices.filter(voice => voice.end > now).length, 0);
@@ -819,36 +1083,88 @@
       const index = take.next++;
       const slot = slots[index];
       const time = audioAt(take, slot.time);
+      const settings = slotSettings(take, index, take.pass);
       // Past autonomous ticks are silent rather than bunched up or shifted.
       if (take.autonomous && time < audio.currentTime - 1e-8) continue;
-      const mask = take.strength === null
-        ? arrayReadout(slot.time / phrase.seconds, take.flipPoint, take.dephased, index, take.sampleSeed)
-        : trajectoryForTake(take).masks[index];
-      const voices = slot.voices.filter(voice => mask & (1 << phrase.pitchIndexes.get(voice.pitch)))
-        .map(voice => timedVoice(take, voice, now, selectedGate(), selectedRelease())).filter(Boolean);
+      let selected = slot.voices;
+      if (!take.photonic) {
+        const mask = take.strength === null
+          ? arrayReadout(slot.time / phrase.seconds, take.flipPoint, take.dephased, index, take.sampleSeed)
+          : trajectoryForTake(take).masks[index];
+        selected = selected.filter(voice => mask & (1 << phrase.pitchIndexes.get(voice.pitch)));
+      }
+      if (take.sustain) {
+        const until = audioAt(take, slots[index + 1].time);
+        const undo = take.sustain.queue(time, until, selected, settings);
+        take.scheduled.push({ index, pass: take.pass, time, end: time, voices: [], settings, undo });
+        continue;
+      }
+      const voices = selected.map(voice => timedVoice(take, voice, now, settings)).filter(Boolean);
       if (voices.length > voicesAvailable) {
         voices.length = Math.max(0, voicesAvailable);
         if (!take.voiceLimited) showError('Dense MIDI playback reached the voice limit. Some notes were omitted.');
         take.voiceLimited = true;
       }
       voicesAvailable -= voices.length;
-      const bus = audio.createGain();
-      bus.connect(take.output);
-      take.scheduled.push({ index, pass: take.pass, time, end: voices.reduce((end, voice) => Math.max(end, voice.end), time), voices, bus });
-      for (const voice of voices) {
-        voice.cancel = synth(bus, voice.start, voice.noteOff, voice.end, voice, voices.length);
-      }
+      queueVoices(take, index, time, voices, settings);
     }
-    showQuantumState(take, audio.currentTime);
+    showReadout(take, audio.currentTime);
+  }
+
+  function advanceAtomicPass(take, cycles) {
+    const previous = take.chain || take.carry ? trajectoryForTake(take) : null;
+    const measuredEnding = take.carry ? previous.masks.at(-1) : 0;
+    let quantumEnding = take.chain ? previous.finalStates : null;
+    let seed;
+    if (take.runner) {
+      const target = take.pass + cycles;
+      if (!take.future.result) return false;
+      if (take.future.pass !== target) {
+        prefetchCycle(take, target, cycles - 1);
+        return false;
+      }
+      take.cycle = take.future.result;
+      seed = take.future.seed;
+    } else if (take.autonomous && cycles > 1) {
+      // Silent missed cycles still evolve for the full elapsed physical time.
+      quantumEnding = physics.components.map(({ model }, i) => model.advance(quantumEnding[i], cycles - 1));
+    }
+    take.anchorSource -= cycles * take.duration;
+    take.next = 0;
+    take.pass += take.autonomous ? cycles : 1;
+    preparePass(take, measuredEnding, quantumEnding, seed);
+    if (take.runner) prefetchCycle(take, take.pass + 1);
+    else if (take.autonomous) trajectoryForTake(take);
+    if (take.live) {
+      take.flipPoint = null;
+      ui['flip-now'].disabled = sourceAt(take, audio.currentTime) >= phrase.seconds;
+    }
+    drawTakeEnding(take);
+    return true;
   }
 
   function animate(take) {
     if (run !== take) return;
     const elapsed = sourceAt(take, audio.currentTime);
-    atoms.forEach((atom, index) => atom.classList.toggle('sounding', take.scheduled.some(slot => slot.voices.some(voice =>
-      voice.pitch === phrase.pitches[index] && voice.start <= audio.currentTime && audio.currentTime < voice.end))));
-    beats.forEach(({ item, time }) => item.classList.toggle('elapsed', time <= elapsed));
-    if (take.live && elapsed >= phrase.seconds) ui['flip-now'].disabled = true;
+    if (take.photonic) {
+      if (elapsed >= 0) {
+        showReadout(take, audio.currentTime);
+        if (!take.feedback) {
+          const currentBeat = Math.floor(elapsed / photonics.beatSeconds);
+          for (const [beat, { row }] of photonicGrid.entries()) row.setAttribute('aria-current', beat === currentBeat ? 'step' : 'false');
+        }
+      }
+    } else {
+      const held = take.sustain?.sounding(audio.currentTime);
+      atoms.forEach((atom, index) => {
+        const pitch = phrase.pitches[index];
+        const sounding = held ? held.has(pitch) : take.scheduled.some(slot => slot.voices.some(voice =>
+          voice.pitch === pitch && voice.start <= audio.currentTime && audio.currentTime < voice.end));
+        atom.classList.toggle('sounding', sounding);
+      });
+      beats.forEach(({ item, time }) => item.classList.toggle('elapsed', time <= elapsed));
+      if (take.live && elapsed >= phrase.seconds) ui['flip-now'].disabled = true;
+    }
     take.frame = requestAnimationFrame(() => animate(take));
   }
 
@@ -859,14 +1175,16 @@
   }
 
   async function play(live) {
-    const autonomous = isAutonomous();
-    if (autonomous && live) return;
+    const photonic = isPhotonic();
+    const autonomous = !photonic && isAutonomous();
+    if ((autonomous || photonic) && live) return;
     const wasPlaying = run?.live === live;
     stop();
-    if (wasPlaying || ui.play.disabled || !phrase.pitches.length || !physics.components) return;
+    if (wasPlaying || ui.play.disabled || !photonic && (!phrase.pitches.length || !physics.components)) return;
     const take = {
       live,
       autonomous,
+      photonic,
       flipPoint: autonomous || live ? null : selectedFlip(),
       dephased: ui.dephase.checked,
       strength: autonomous ? 0 : selectedStrength(),
@@ -875,11 +1193,13 @@
       initialMask: 0,
       initialStates: null,
       pass: 1,
-      duration: phrase.seconds + phrase.endingDuration,
+      duration: photonic ? photonics.beatCount * photonics.beatSeconds : phrase.seconds + phrase.endingDuration,
       rate: selectedTempo(),
       anchorSource: 0,
       next: 0,
       scheduled: [],
+      playedThrough: -Infinity,
+      retimedSound: new Map(),
     };
     run = take;
     showError('');
@@ -888,25 +1208,50 @@
       audio ||= new Context();
       await audio.resume();
       if (run !== take) return;
-      take.output = audio.createGain();
-      take.output.gain.setValueAtTime(selectedVolume(), audio.currentTime);
-      take.output.connect(audio.destination);
+      take.effects = synthesis.createOutput(audio, outputSettings());
+      if (autonomous) {
+        ui.articulation.disabled = true;
+        if (ui.articulation.value === 'sustain') take.sustain = synthesis.createSustain(audio, take.effects.input);
+      }
       ui[live ? 'live' : 'play'].textContent = 'Stop';
-      ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = true;
-      ui['flip-now'].disabled = !live;
-      ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = true;
-      ui['control-coupling'].disabled = true;
-      preparePass(take, autonomous ? autonomousInitialMask : 0);
-      // Small registers fit well within the audio lookahead. Large ones precompute
-      // the next cycle while the current cycle is still playing.
-      if (autonomous && physics.components.reduce((size, { model }) => size + model.states.length, 0) >= 128) {
-        take.runner = createCycleRunner(physics.layout, physics.components);
-        take.cycle = await take.runner.compute({ times: phrase.times, seed: take.sampleSeed,
-          initialMask: take.initialMask, initialStates: null, skip: 0 });
-        if (run !== take) return;
-        prefetchCycle(take, take.pass + 1);
-      } else if (autonomous) trajectoryForTake(take);
-      drawTakeEnding(take);
+      if (photonic) {
+        ui['photonic-preset'].disabled = ui['photonic-phase'].disabled = ui['photonic-mixing'].disabled = ui['photonic-distinguishable'].disabled = true;
+        const { pitches, photons, feedback } = selectedPhotonicPreset();
+        take.pitches = pitches;
+        take.feedback = feedback;
+        take.distinguishable = ui['photonic-distinguishable'].checked;
+        if (feedback) {
+          clearFeedbackGrid();
+          take.transfer = photonics.neighborTransfer(pitches.length, Number(ui['photonic-mixing'].value) / 100);
+          take.photonicInput = photonics.startingInput(Math.random());
+          ui['photonic-feedback-input'].textContent = `Starting input · ${feedbackChord(take.photonicInput, pitches)}`;
+          ui['photonic-status'].textContent = 'Starting the chain…';
+          take.feedbackThrough = -1;
+          take.feedbackBars = new Map();
+          take.lastFeedbackBar = ui.loop.checked ? Infinity : 0;
+        } else {
+          take.distribution = photonicDistribution ??= photonics.distribution(photonics.beatCount * pitches.length, photons,
+            Number(ui['photonic-phase'].value), take.distinguishable);
+          preparePhotonicPass(take);
+          drawPhotonicGrid(take.photonicShot, take.pass);
+          take.shownPass = take.pass;
+        }
+      } else {
+        ui.carry.disabled = ui['tail-strength'].disabled = ui.evolution.disabled = ui.flip.disabled = ui.dephase.disabled = ui['measurement-mode'].disabled = ui.strength.disabled = true;
+        ui['flip-now'].disabled = !live;
+        ui['evolution-duration'].disabled = ui['initial-configuration'].disabled = ui['global-detuning'].disabled = true;
+        ui['control-coupling'].disabled = true;
+        preparePass(take, autonomous ? autonomousInitialMask : 0);
+        // Large registers precompute the next cycle during playback.
+        if (autonomous && physics.components.reduce((size, { model }) => size + model.states.length, 0) >= 128) {
+          take.runner = createCycleRunner(physics.layout, physics.components);
+          take.cycle = await take.runner.compute({ times: phrase.times, seed: take.sampleSeed,
+            initialMask: take.initialMask, initialStates: null, skip: 0 });
+          if (run !== take) return;
+          prefetchCycle(take, take.pass + 1);
+        } else if (autonomous) trajectoryForTake(take);
+        drawTakeEnding(take);
+      }
       take.rate = selectedTempo();
       take.anchorAudio = audio.currentTime + .12;
       schedule(take);
@@ -996,7 +1341,28 @@
   ui.phrase.addEventListener('change', showPhrase);
   ui.flip.addEventListener('input', () => drawEnding());
   ui.flip.addEventListener('change', save);
-  ui.loop.addEventListener('change', save);
+  ui.loop.addEventListener('change', () => {
+    const take = run;
+    if (take?.feedback) {
+      const now = audio.currentTime;
+      const bar = Math.max(0, Math.floor(feedbackIndex(sourceAt(take, now)) / photonics.feedbackSteps));
+      take.lastFeedbackBar = ui.loop.checked ? Infinity : bar;
+      if (!ui.loop.checked) discardFutureSlots(take, now, (bar + 1) * photonics.feedbackSteps);
+      schedule(take);
+    }
+    save();
+  });
+  ui.instrument.addEventListener('change', changeInstrument);
+  ui['photonic-preset'].addEventListener('change', () => {
+    stop();
+    createPhotonicGrid();
+    reflectPhotonicControls();
+    save();
+  });
+  for (const key of ['photonic-phase', 'photonic-mixing']) ui[key].addEventListener('input', reflectPhotonicControls);
+  for (const key of ['photonic-phase', 'photonic-mixing', 'photonic-distinguishable']) {
+    ui[key].addEventListener('change', () => { reflectPhotonicControls(); save(); });
+  }
   ui.carry.addEventListener('change', save);
   ui.dephase.addEventListener('change', () => { drawEnding(); save(); });
   ui.evolution.addEventListener('change', () => {
@@ -1037,13 +1403,30 @@
   });
   ui.strength.addEventListener('input', () => { reflectMeasurementControls(); drawEnding(); });
   ui.strength.addEventListener('change', save);
-  for (const name of ['gate', 'release', 'volume', 'tempo']) {
+  for (const name of ['gate', 'release', 'volume', 'tempo', ...Object.keys(synthesisRanges)]) {
     ui[name].addEventListener('input', () => {
       reflectMusicalControls();
-      if (name === 'volume' && run?.output) run.output.gain.setTargetAtTime(selectedVolume(), audio.currentTime, .015);
+      if (['volume', 'cutoff', 'resonance', 'quantum-depth', 'reverb', 'pan'].includes(name)) run?.effects?.update(outputSettings());
       if (name === 'tempo') changeTempo();
+      if (['gate', 'attack', 'release', 'fm', 'ring'].includes(name) && run?.feedback) {
+        run.retimedSound.clear();
+        discardFutureSlots(run, audio.currentTime);
+        schedule(run);
+      }
     });
     ui[name].addEventListener('change', save);
+  }
+  for (const name of Object.keys(synthesisChoices)) {
+    ui[name].addEventListener('change', () => {
+      reflectMusicalControls();
+      if (name === 'quantum-source') run?.effects?.update(outputSettings());
+      if (name === 'waveform' && run?.feedback) {
+        run.retimedSound.clear();
+        discardFutureSlots(run, audio.currentTime);
+        schedule(run);
+      }
+      save();
+    });
   }
   ui.play.addEventListener('click', () => play(false));
   ui.live.addEventListener('click', () => play(true));

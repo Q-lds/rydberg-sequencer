@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const files = ['index.html', 'style.css', 'physics.js', 'experiments.js', 'autonomous.js', 'autonomous-worker.js',
-  'midi.js', 'midi-examples.js', 'quantum-view.js', 'app.js', 'LICENSE'];
+  'midi.js', 'midi-examples.js', 'quantum-view.js', 'photonic.js', 'synthesis.js', 'parameter-help.js', 'app.js', 'reference.js', 'LICENSE'];
 const manifest = '.rydberg-build.json';
 const defaultOutput = path.join(root, '_site');
 function inside(parent, child) {
