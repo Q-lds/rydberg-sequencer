@@ -1,7 +1,60 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { distribution } = require('../photonic.js');
+const { distribution, phaseOutputs } = require('../photonic.js');
 const { loadApp } = require('./helpers/app-harness.cjs');
+
+test('phase paths and note odds agree with single-photon and full phrase measurements', () => {
+  for (const [modes, photons] of [[12, 3], [6, 5]]) {
+    const occupation = new Uint8Array(modes);
+    for (const distinct of [false, true]) {
+      const joint = distribution(modes, photons, 240, distinct);
+      const single = distribution(modes, 1, 240);
+      const heard = [0, 0];
+      function visit(first, left) {
+        if (left === 0) {
+          const probability = joint.probability(occupation);
+          for (const output of [0, 1]) if (occupation[output]) heard[output] += probability;
+          return;
+        }
+        for (let mode = first; mode < modes; mode++) {
+          occupation[mode]++;
+          visit(mode, left - 1);
+          occupation[mode]--;
+        }
+      }
+      visit(0, photons);
+      phaseOutputs(modes, photons, 240, [0, 1], distinct).forEach(({ points, noteProbability }, output) => {
+        assert.equal(points.length, modes + 1);
+        occupation[output] = 1;
+        assert.ok(Math.abs(Math.hypot(...points.at(-1)) ** 2 - single.probability(occupation)) < 1e-12);
+        occupation[output] = 0;
+        assert.ok(Math.abs(noteProbability - heard[output]) < 1e-12);
+      });
+    }
+  }
+});
+
+test('the inline phase drawing follows the slider, preset and photon comparison without sampling', async () => {
+  const app = loadApp({ instrument: 'photonic', photonicPhase: 0 }, { random: () => assert.fail('Drew a phrase while illustrating paths') });
+  const { ui } = app;
+  assert.equal(ui['phase-note-first'].textContent, 'C4 · 100%');
+  assert.equal(ui['phase-note-second'].textContent, 'E4 · 0%');
+  const closed = ui['phase-paths-second'].innerHTML;
+  ui['photonic-phase'].value = 240;
+  await ui['photonic-phase'].fire('input');
+  assert.notEqual(ui['phase-paths-second'].innerHTML, closed);
+  assert.match(ui['phase-phrase-odds'].textContent, /C4 in 32.1%.*E4 in 17.3%/);
+  const paths = ui['phase-paths-first'].innerHTML;
+  ui['photonic-distinguishable'].checked = true;
+  await ui['photonic-distinguishable'].fire('change');
+  assert.equal(ui['phase-paths-first'].innerHTML, paths);
+  assert.match(ui['phase-phrase-odds'].textContent, /C4 in 33.9%.*E4 in 18.5%/);
+  await app.change('photonic-preset', 'autonomous');
+  assert.equal(ui['photonic-phase-controls'].hidden, true);
+  await app.change('photonic-preset', 'five-photon');
+  assert.equal(ui['photonic-phase-controls'].hidden, false);
+  assert.match(ui['phase-phrase-odds'].textContent, /5 photons.*C4 in 33.8%.*D4 in 13.6%/);
+});
 
 test('the ideal balanced beam splitter suppresses coincidences only for indistinguishable photons', () => {
   // On two modes the phase mask applies one third of the selected angle to

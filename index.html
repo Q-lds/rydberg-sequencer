@@ -158,14 +158,13 @@
             <div class="music-sliders">
               <div class="parameter-field">
                 <span class="parameter-name">
-                  <label for="rydberg-waveform">Waveform</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Waveform" data-parameter-help="Sets the tone of each note. Sine is smooth, triangle is mellow, square is hollow, and sawtooth is bright and buzzy.">?</button>
+                  <label for="rydberg-waveform-mode">Waveform control</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Manual blends adjacent waveforms. Quantum walk moves that blend using the mean position of a simulated four-site walk. Bell pair measures two simulated qubits to choose the waveform and its stereo position together.">?</button>
                 </span>
-                <select id="rydberg-waveform" data-ui="waveform">
-                  <option value="triangle">Triangle</option>
-                  <option value="sine">Sine</option>
-                  <option value="square">Square</option>
-                  <option value="sawtooth">Sawtooth</option>
+                <select id="rydberg-waveform-mode" data-ui="waveform-mode">
+                  <option value="manual">Manual</option>
+                  <option value="quantum">Quantum walk</option>
+                  <option value="bell">Bell pair · waveform and pan</option>
                 </select>
               </div>
               <div class="parameter-field" data-ui="articulation-control" hidden>
@@ -179,6 +178,28 @@
                 </select>
               </div>
               <p id="articulation-help" class="subtle sound-help" data-ui="articulation-help" hidden>Sustain holds notes across consecutive samples and releases them when their excitation is absent.</p>
+              <div class="waveform-blend" data-ui="waveform-control">
+                <div class="section-heading">
+                  <label for="rydberg-waveform">Waveform blend</label>
+                  <span data-ui="waveform-value">Triangle</span>
+                </div>
+                <input id="rydberg-waveform" data-ui="waveform" type="range" min="0" max="300" step="1" value="100" aria-describedby="waveform-help">
+                <div class="waveform-stops" aria-hidden="true"><span>Sine</span><span>Triangle</span><span>Square</span><span>Sawtooth</span></div>
+                <p class="subtle" id="waveform-help" data-ui="waveform-help">Drag to blend two neighboring waveforms, even while a note is sounding.</p>
+              </div>
+              <div class="bell-panel" data-ui="bell-panel" hidden>
+                <label for="bell-preparation">Pair preparation</label>
+                <select id="bell-preparation" data-ui="bell-preparation" aria-describedby="bell-listen">
+                  <option value="entangled">Entangled pair</option>
+                  <option value="dephased">Dephased mixture</option>
+                </select>
+                <p id="bell-listen">Listen in stereo for a mellow sine on the left or a buzzy square on the right. Together these occur on about 68% of ticks with entanglement and 50% after dephasing.</p>
+                <div class="bell-readout">
+                  <strong data-ui="bell-outcome">Press Play to measure a pair.</strong>
+                  <span data-ui="bell-sample">0 pairs</span>
+                  <span data-ui="bell-theory"></span>
+                </div>
+              </div>
               <div>
                 <div class="section-heading">
                   <span class="parameter-name">
@@ -255,7 +276,7 @@
                 </div>
                 <input id="rydberg-reverb" data-ui="reverb" type="range" min="0" max="100" step="1" value="0">
               </div>
-              <div>
+              <div data-ui="pan-control">
                 <div class="section-heading">
                   <span class="parameter-name">
                     <label for="rydberg-pan">Stereo pan</label>
@@ -459,7 +480,23 @@
               <output for="photonic-phase" data-ui="photonic-phase-value">240°</output>
             </div>
             <input id="photonic-phase" data-ui="photonic-phase" type="range" min="0" max="360" step="1" value="240" aria-describedby="photonic-phase-help">
-            <p id="photonic-phase-help" class="subtle">At 0° photons exit through their input modes. Changing the phase spread changes which notes occur together.</p>
+            <figure class="phase-sketch">
+              <figcaption id="photonic-phase-help"><strong>One photon from C4 on beat 1.</strong> Each arrow shows one path’s phase. Aligned arrows reinforce the labelled note. When the gold tip returns to the starting ring, the paths cancel.</figcaption>
+              <svg viewBox="0 0 300 88" role="img" aria-labelledby="phase-sketch-title" aria-describedby="phase-sketch-description">
+                <title id="phase-sketch-title">How path amplitudes add for two notes on beat 1</title>
+                <desc id="phase-sketch-description" data-ui="phase-sketch-description"></desc>
+                <defs>
+                  <marker id="phase-arrow-tip" viewBox="0 0 4 5" refX="4" refY="2.5" markerWidth="4" markerHeight="5" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M0 .5 L4 2.5 L0 4.5" fill="none" stroke="currentColor"></path>
+                  </marker>
+                </defs>
+                <g transform="translate(75 35)" data-ui="phase-paths-first"></g>
+                <g transform="translate(225 35)" data-ui="phase-paths-second"></g>
+                <text x="75" y="82" data-ui="phase-note-first"></text>
+                <text x="225" y="82" data-ui="phase-note-second"></text>
+              </svg>
+              <p class="phase-phrase-odds" data-ui="phase-phrase-odds"></p>
+            </figure>
           </div>
           <div class="strength-controls" data-ui="photonic-mixing-controls" hidden>
             <div class="section-heading">
@@ -660,6 +697,23 @@
         </div>
       </section>
       <h3 class="ref-guides-heading">Instrument guides</h3>
+      <details class="ref-guide"><summary>Bell pairs, waveform and stereo position</summary>
+        <div class="panel guide">
+          <p>Every half second, the synth prepares a fresh simulated pair. Each qubit gets one of two randomly chosen measurement settings. The first result selects sine (+) or square (−). The second selects left (+) or right (−). Each result alone is a fair coin in both preparations.</p>
+          <table class="guide-table">
+            <caption>Chance of a match (sine on the left or square on the right)</caption>
+            <thead><tr><th scope="col">Settings</th><th scope="col">Entangled</th><th scope="col">Dephased</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">A0 · B0</th><td>85.4%</td><td>50%</td></tr>
+              <tr><th scope="row">A0 · B1</th><td>85.4%</td><td>50%</td></tr>
+              <tr><th scope="row">A1 · B0</th><td>85.4%</td><td>85.4%</td></tr>
+              <tr><th scope="row">A1 · B1</th><td>14.6%</td><td>14.6%</td></tr>
+            </tbody>
+          </table>
+          <p>The entangled state is (|00⟩ + |11⟩)/√2. Dephasing gives an equal mixture of |00⟩ and |11⟩. Both retain perfect agreement along Z. Only the entangled pair also agrees along X. The A0 setting measures X, which is where the two preparations sound different.</p>
+          <p>For each setting, the correlation E is the fraction of matches minus the fraction of mismatches. The CHSH score combines all four as S = E00 + E01 + E10 − E11. Local hidden-variable models with independent settings obey |S| ≤ 2 in expectation. These settings give 2√2 for the Bell state and √2 for the mixture. The live sample fluctuates, especially on short phrases. All pairs are simulated in the browser.</p>
+        </div>
+      </details>
       <details class="ref-guide" id="photonic-guide"><summary>Photonic circuits and playback</summary>
     <section class="panel guide photonic-guide" aria-labelledby="photonic-guide-heading">
       <h2 id="photonic-guide-heading">How the photon sequencer works</h2>

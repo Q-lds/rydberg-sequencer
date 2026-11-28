@@ -84,9 +84,44 @@ retimes upcoming events while keeping the current musical position. Already
 sounding retriggered notes finish their envelope at the original pitch and
 rate. **Volume** controls the whole mix, including release and reverb tails.
 
-Open **Voice and filter** to choose triangle, sine, square, or sawtooth, set
-a logarithmic low-pass cutoff from 80 Hz to 18 kHz, and add up to 12 dB of
-resonance above the Butterworth setting. In Autonomous Rydberg playback,
+Under **Sound → Voice and filter**, drag **Waveform blend** from sine through
+triangle and square to sawtooth. Halfway between two shapes gives each a
+50% gain. All four oscillators start in phase on each note. Smoothed gain
+changes reach held notes, release tails on the voice, and newly triggered notes.
+
+Choose **Waveform control → Quantum walk** to let the blend move during playback
+in either instrument. The slider sets the starting position while stopped.
+A separate four-site state evolves coherently under a Hamiltonian with unit
+coupling (1 rad/s) between neighboring waveform positions. For a blend fraction
+`f` between sites `j` and `j+1`, it starts in
+`√(1−f)|j⟩ − i√f|j+1⟩`. The mean site index, weighted by the four Born
+probabilities, drives the same continuous blend. The walk follows elapsed audio
+time across loops and tempo changes. Switching to Manual restores the hand-set
+blend. Each new Play starts the walk again.
+
+**Bell pair · waveform and pan** measures a separate simulated two-qubit pair
+every half second. Qubit A selects sine (+1) or square (−1), and qubit B puts
+the sound 75% left (+1) or right (−1). Each setting on either side gives
+50/50 outcomes. Listen for sine on the left or square on the right. With
+uniformly sampled settings these combinations account for about 68% of ticks
+in the entangled mode and 50% in the dephased mode.
+
+The pair is prepared in `(|00⟩ + |11⟩)/√2`. **Dephased mixture** removes
+the coherence between those terms and retains their equal populations.
+A measures X or Z. B measures (X+Z)/√2 or (X−Z)/√2. For each setting pair,
+the correlation E is the mean product of the two outcomes. The CHSH score
+`S = E00 + E01 + E10 − E11` has a local hidden-variable bound of 2 in
+absolute value for independently chosen settings. These observables give
+`S = 2√2` for the entangled state and `S = √2` for the mixture. The display
+gives the model prediction and a running sample estimate once all four
+settings have occurred. Switching preparations during playback restarts the
+comparison with the same settings and random draws. Each new Play gets a new
+seed. The browser computes the joint probabilities and renders the audio locally.
+See the [CHSH tutorial](https://quantum.cloud.ibm.com/docs/en/tutorials/chsh-inequality)
+for the measurement principle.
+
+The low-pass filter has a logarithmic cutoff from 80 Hz to 18 kHz and up to
+12 dB of resonance above the Butterworth setting. In Autonomous Rydberg playback,
 **Sustain** holds a pitch through consecutive draws, across cycle boundaries
 and tempo changes. A missing pitch starts its release. If it returns during
 that fade, the attack resumes from the current level.

@@ -59,6 +59,17 @@ p { line-height: 1.45; }
 .sound-details > summary { cursor: pointer; color: var(--accent); font-size: .875rem; }
 .sound-details > .music-sliders { margin-top: .65rem; }
 .sound-help { grid-column: 1 / -1; margin: 0; }
+.waveform-blend { grid-column: 1 / -1; display: grid; gap: .35rem; }
+.waveform-blend .section-heading span { color: var(--gold); font-variant-numeric: tabular-nums; }
+.waveform-stops { display: grid; grid-template-columns: 1fr 2fr 2fr 1fr; color: var(--muted); font-size: .8rem; }
+.waveform-stops span:nth-child(2), .waveform-stops span:nth-child(3) { text-align: center; }
+.waveform-stops span:last-child { text-align: right; }
+.bell-panel { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .55rem .8rem; }
+.bell-panel p, .bell-readout { grid-column: 1 / -1; }
+.bell-panel p { color: var(--muted); }
+.bell-readout { display: grid; gap: .25rem; border-left: 2px solid var(--cyan); padding-left: .7rem; font-variant-numeric: tabular-nums; }
+.bell-readout strong { color: var(--cyan); }
+.bell-readout span { color: var(--muted); }
 .library-panel { grid-area: library; }
 .right-rail { grid-area: controls; }
 .panel { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: clamp(14px, 1.4vw, 20px); }
@@ -186,7 +197,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 .phase-marker { position: absolute; inset-block: -.18rem; width: 2px; background: var(--gold); transform: translateX(-50%); pointer-events: none; }
 .timeline-labels { margin-top: -.35rem; }
 .evolution-control, .measurement-mode, .strength-controls { display: grid; gap: .35rem; font-size: .875rem; }
-.drive-sketch { margin: 0; padding: .55rem .75rem .7rem; background: #141928; border: 1px solid var(--line); border-radius: 9px; }
+.drive-sketch, .phase-sketch { margin: 0; padding: .55rem .75rem .7rem; background: #141928; border: 1px solid var(--line); border-radius: 9px; }
 .drive-sketch svg { display: block; width: 100%; max-width: 21rem; margin: 0 auto .45rem; overflow: visible; }
 .drive-sketch figcaption { color: var(--muted); line-height: 1.45; font-size: .875rem; }
 .drive-sketch figcaption strong, .drive-sketch text { color: #edf0ff; fill: #edf0ff; font-weight: 600; }
@@ -202,6 +213,14 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 .drive-sketch[data-sites="one"] .solo-only { display: block; }
 .drive-sketch[data-sites="one"] .drive-rest { transform: translate(73px, 47px); }
 .drive-sketch[data-sites="one"] .drive-first { transform: translate(234px, 47px); }
+.phase-sketch { margin-top: .35rem; font-size: .875rem; line-height: 1.45; color: var(--muted); }
+.phase-sketch strong { color: #edf0ff; }
+.phase-sketch svg { display: block; width: 100%; max-width: 23rem; margin: .35rem auto; color: var(--cyan); }
+.phase-sketch svg text { fill: #edf0ff; text-anchor: middle; font-size: 13px; font-weight: 600; }
+.phase-sketch .path-steps { fill: none; stroke: currentColor; stroke-width: 1.35; }
+.phase-origin { stroke: var(--cyan); stroke-width: 1.5; fill: #141928; }
+.phase-end { fill: var(--gold); }
+.phase-phrase-odds { border-top: 1px solid var(--line); padding-top: .4rem; }
 .photon-grid { width: 100%; table-layout: fixed; border-spacing: .3rem; margin: -.3rem; text-align: center; }
 .photon-grid th { color: var(--muted); font-size: .82rem; font-weight: 550; padding: .3rem 0; }
 .photon-grid td { height: 3rem; border: 1px solid var(--line); border-radius: 8px; background: #141928; color: var(--muted); }

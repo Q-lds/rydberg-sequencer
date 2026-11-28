@@ -97,7 +97,10 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     const result = {
       kind, connections: [], disconnected: false,
       connect(destination) { this.connections.push(destination); return destination; },
-      disconnect() { this.connections = []; this.disconnected = true; },
+      disconnect(destination) {
+        this.connections = destination ? this.connections.filter(target => target !== destination) : [];
+        this.disconnected = !this.connections.length;
+      },
       frequency: parameter(), gain: parameter(), Q: parameter(), pan: parameter(),
     };
     audioNodes.push(result);
@@ -107,6 +110,13 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     constructor() { this.currentTime = 0; this.sampleRate = 48000; this.destination = node('destination'); audioInstances.push(this); }
     async resume() {}
     createGain() { return node('gain'); }
+    createConstantSource() {
+      const source = node('constant');
+      source.offset = parameter();
+      source.start = () => {};
+      source.stop = () => { source.stopped = true; };
+      return source;
+    }
     createBiquadFilter() { return node('filter'); }
     createConvolver() { return node('convolver'); }
     createStereoPanner() { return node('panner'); }
@@ -121,10 +131,12 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
       oscillator.start = time => {
         oscillator.startTime = time;
         if (oscillator.connections.some(destination => destination.connections.some(item => item.kind === 'param'))) return;
-        const first = oscillator.connections[0];
+        const first = oscillator.connections[0].connections[0];
         const envelope = audioNodes.some(other => other.connections.includes(first.gain)) ? first.connections[0] : first;
+        voice = voices.find(event => event.envelope === envelope);
+        if (voice) { voice.carriers.push(oscillator); return; }
         voice = { start: time, pitch: Math.round(69 + 12 * Math.log2(oscillator.frequency.value / 440)),
-          envelope, bus: envelope.connections[0], oscillator };
+          envelope, bus: envelope.connections[0], oscillator, carriers: [oscillator] };
         voices.push(voice);
       };
       oscillator.stop = time => {
@@ -138,7 +150,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     document: { getElementById: id => ids[id], createElement: tag => new Element(tag) },
     Option: function Option(label, value) { const option = new Element('option'); option.textContent = label; option.value = value; return option; },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
-    TextDecoder, TextEncoder, AudioContext,
+    TextDecoder, TextEncoder, AudioContext, crypto: require('node:crypto').webcrypto,
     Math: Object.assign(Object.create(Math), { random }),
     Worker: worker, location: { protocol: worker ? 'https:' : 'file:', hash: '' }, setTimeout,
     history: { pushState(_state, _title, hash) { sandbox.location.hash = hash; } },

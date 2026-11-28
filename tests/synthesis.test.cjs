@@ -11,6 +11,7 @@ const advance = (app, until) => {
   while (app.now() < until - 1e-10) app.tick(Math.min(.01, until - app.now()));
 };
 const nodeFor = (app, kind) => app.audioNodes.find(node => node.kind === kind);
+const targetWeight = source => source.offset.events.at(-1)?.value ?? source.offset.value;
 async function slide(app, name, value) {
   app.ui[name].value = value;
   await app.ui[name].fire('input');
@@ -33,7 +34,7 @@ test('the envelope holds at its peak and fits a long attack and a short fade ins
   }
   close(normal.voices[0].envelope.gain.events[1].time - normal.voices[0].start, .025);
   close(short.voices[0].end - short.voices[0].start, .016);
-  assert.equal(normal.voices[0].oscillator.type, 'sawtooth');
+  assert.deepEqual(normal.audioNodes.filter(n => n.kind === 'constant').map(n => n.offset.value), [0, 0, 0, 1]);
 });
 
 test('retiming a queued retrigger preserves the attack already assigned to it', async () => {
@@ -127,20 +128,22 @@ test('synthesis preserves the quantum trajectory for each Hamiltonian and MIDI r
   }
 });
 
-test('FM and ring modulation use the nearest other pitch, and Stop cleans up both oscillators', async () => {
+test('FM and ring modulation use the nearest other pitch, and Stop cleans up the oscillators', async () => {
   const app = autonomous({ fm: 100, ring: 60 }, { autonomousPitches: [60, 64, 74], initialConfiguration: '111' });
   await app.ui.play.fire('click');
   advance(app, .13);
   const carriers = app.voices.map(voice => voice.oscillator);
   assert.equal(carriers.length, 3);
   const all = app.audioNodes.filter(node => node.kind === 'oscillator');
-  const modulators = all.filter(node => !carriers.includes(node));
+  const layers = app.voices.flatMap(voice => voice.carriers);
+  const modulators = all.filter(node => !layers.includes(node));
   const pitch = node => Math.round(69 + 12 * Math.log2(node.frequency.value / 440));
   assert.deepEqual(modulators.map(pitch), [64, 60, 64]);
   for (const [i, modulator] of modulators.entries()) {
     const [fm, ring] = modulator.connections;
     close(fm.gain.value, carriers[i].frequency.value / 2);
     assert.equal(fm.connections[0], carriers[i].frequency);
+    assert.deepEqual(fm.connections, app.voices[i].carriers.map(layer => layer.frequency));
     close(ring.gain.value, .6);
     close(ring.connections[0].value, .4);
   }
@@ -149,7 +152,151 @@ test('FM and ring modulation use the nearest other pitch, and Stop cleans up bot
   const solo = autonomous({ fm: 100, ring: 100 });
   await solo.ui.play.fire('click');
   advance(solo, .13);
-  assert.equal(solo.audioNodes.filter(node => node.kind === 'oscillator').length, 1);
+  assert.equal(solo.audioNodes.filter(node => node.kind === 'oscillator').length, 4);
+});
+
+test('manual blends reach held oscillators live and restore exact named waveforms from old saves', async () => {
+  for (const [i, waveform] of ['sine', 'triangle', 'square', 'sawtooth'].entries()) {
+    assert.equal(autonomous({ waveform }).ui.waveform.value, String(i * 100));
+  }
+  const app = autonomous({ waveform: 35, articulation: 'sustain' }, { release: 350 });
+  await app.ui.play.fire('click');
+  advance(app, .17);
+  const [voice] = app.voices;
+  const sources = app.audioNodes.filter(node => node.kind === 'constant');
+  assert.deepEqual(sources.map(source => source.offset.value), [.65, .35, 0, 0]);
+  for (const [i, source] of sources.entries()) {
+    assert.ok(source.connections.includes(voice.carriers[i].connections[0].gain));
+    assert.equal(voice.carriers[i].startTime, voice.start);
+  }
+  await slide(app, 'waveform', 175);
+  assert.deepEqual(sources.map(targetWeight), [0, .25, .75, 0]);
+  assert.equal(app.ui['waveform-value'].textContent, 'Triangle 25% · Square 75%');
+  assert.equal(app.voices.length, 1);
+  assert.equal(voice.oscillator.disconnected, false);
+  assert.equal(loadApp(app.saved()).ui.waveform.value, '175');
+});
+
+test('the quantum walk drives the audible blend on both instruments and keeps the manual seed across loops', async () => {
+  const { diagonalize } = require('./helpers/reference.cjs');
+  const { values, vectors } = diagonalize([[0, 1, 0, 0], [1, 0, 1, 0], [0, 1, 0, 1], [0, 0, 1, 0]]);
+  // Independently evolve the equal blend of sites 1 and 2 with a -i relative phase.
+  function expected(seconds) {
+    let mean = 0;
+    for (let site = 0; site < 4; site++) {
+      let re = 0, im = 0;
+      for (let k = 0; k < 4; k++) {
+        const a = vectors[1][k] * Math.SQRT1_2, b = -vectors[2][k] * Math.SQRT1_2;
+        const angle = seconds * values[k];
+        re += vectors[site][k] * (a * Math.cos(angle) + b * Math.sin(angle));
+        im += vectors[site][k] * (b * Math.cos(angle) - a * Math.sin(angle));
+      }
+      mean += 100 * site * (re ** 2 + im ** 2);
+    }
+    return mean;
+  }
+  for (const config of [{ autonomous: true, autonomousPitches: [60], initialConfiguration: '1' },
+    { instrument: 'photonic' }, { instrument: 'photonic', photonicPreset: 'autonomous' }]) {
+    const app = sound({ ...config, loop: true, synthesis: { waveform: 150, 'waveform-mode': 'quantum' } });
+    assert.equal(app.ui.waveform.disabled, false);
+    await app.ui.play.fire('click');
+    advance(app, .12);
+    assert.equal(app.ui.waveform.value, '150');
+    assert.equal(app.ui.waveform.disabled, true);
+    for (const time of [.5, 2.5, 5.65]) {
+      advance(app, time);
+      const position = expected(time - .12);
+      assert.equal(Number(app.ui.waveform.value), Math.round(position));
+      const sources = app.audioNodes.filter(node => node.kind === 'constant');
+      sources.forEach((source, i) => close(targetWeight(source), Math.max(0, 1 - Math.abs(position / 100 - i))));
+      if (time === .5) await slide(app, 'tempo', 150);
+    }
+    assert.equal(app.saved().synthesis.waveform, 150);
+    await app.change('waveform-mode', 'manual');
+    assert.equal(app.ui.waveform.disabled, false);
+    assert.equal(app.ui.waveform.value, '150');
+    await app.change('waveform-mode', 'quantum');
+    await app.ui.play.fire('click');
+    assert.equal(app.ui.waveform.disabled, false);
+    assert.equal(app.ui.waveform.value, '150');
+    assert.ok(app.audioNodes.filter(node => node.kind === 'constant').every(source => source.stopped && source.disconnected));
+  }
+});
+
+test('Bell sampling matches rotated two-qubit projectors, fair marginals and the four-setting CHSH score', () => {
+  require('../synthesis.js');
+  for (const state of ['entangled', 'dephased']) {
+    const model = globalThis.RydbergSynthesis.createBellModulator(state);
+    const entangled = state === 'entangled';
+    close(model.expected, (entangled ? 2 : 1) * Math.SQRT2);
+    // Project |00⟩ and |11⟩ onto each local eigenket using their half angles.
+    const eigenket = (angle, sign) => sign === 1
+      ? [Math.cos(angle / 2), Math.sin(angle / 2)] : [-Math.sin(angle / 2), Math.cos(angle / 2)];
+    let last;
+    for (const x of [0, 1]) for (const y of [0, 1]) {
+      const draws = 400;
+      const counts = [[0, 0], [0, 0]];
+      for (const bit of [0, 1]) for (let i = 0; i < draws; i++) {
+        last = model.measure(x, y, bit / 2, (i + .5) / draws);
+        counts[Number(last.a < 0)][Number(last.b < 0)]++;
+      }
+      if (x === 0 || y === 0) assert.equal(last.observed, null);
+      for (const [i, a] of [1, -1].entries()) for (const [j, b] of [1, -1].entries()) {
+        const aKet = eigenket([Math.PI / 2, 0][x], a);
+        const bKet = eigenket([Math.PI / 4, 3 * Math.PI / 4][y], b);
+        const p = aKet[0] * bKet[0], q = aKet[1] * bKet[1];
+        const expected = (entangled ? (p + q) ** 2 : p ** 2 + q ** 2) / 2;
+        assert.ok(Math.abs(counts[i][j] / (2 * draws) - expected) < .001);
+      }
+      assert.equal(counts[0][0] + counts[0][1], draws);
+      assert.equal(counts[0][0] + counts[1][0], draws);
+    }
+    assert.equal(last.trials, 3200);
+    assert.ok(Math.abs(last.observed - model.expected) < .01);
+  }
+});
+
+test('Bell measurements drive waveform and stereo together and replay the settings when dephased', async () => {
+  for (const config of [{ autonomous: true, autonomousPitches: [60], initialConfiguration: '1' },
+    {}, { instrument: 'photonic' }, { instrument: 'photonic', photonicPreset: 'autonomous' }]) {
+    const app = sound({ ...config, loop: true, synthesis: { waveform: 175, pan: 33, 'waveform-mode': 'bell' } });
+    const readPair = () => {
+      const [, tone, side, settings] = /^(Sine|Square) · (left|right) \((A[01], B[01])\)$/.exec(app.ui['bell-outcome'].textContent);
+      const weights = app.audioNodes.filter(n => n.kind === 'constant').map(targetWeight);
+      assert.deepEqual(weights, tone === 'Sine' ? [1, 0, 0, 0] : [0, 0, 1, 0]);
+      close(nodeFor(app, 'panner').pan.events.at(-1).value, side === 'left' ? -.75 : .75);
+      return [settings, tone];
+    };
+    await app.ui.play.fire('click');
+    assert.match(app.ui['bell-theory'].textContent, /Model S 2\.83/);
+    const prefix = [];
+    for (let i = 0; i < 10; i++) {
+      advance(app, .13 + i * .5);
+      assert.match(app.ui['bell-sample'].textContent, new RegExp('^' + (i + 1) + ' pairs? ·'));
+      prefix.push(readPair());
+    }
+    await app.change('bell-preparation', 'dephased');
+    const start = app.now();
+    assert.match(app.ui['bell-theory'].textContent, /Model S 1\.41/);
+    for (let i = 0; i < prefix.length; i++) {
+      advance(app, start + i * .5 + .01);
+      assert.deepEqual(readPair(), prefix[i]);
+    }
+    assert.equal(app.saved().synthesis.pan, 33);
+    assert.equal(app.saved().synthesis.waveform, 175);
+    assert.equal(loadApp(app.saved()).ui['bell-preparation'].value, 'dephased');
+    await app.change('waveform-mode', 'manual');
+    assert.equal(app.ui['bell-panel'].hidden, true);
+    assert.equal(app.ui['pan-control'].hidden, false);
+    assert.equal(app.ui['waveform-control'].hidden, false);
+    close(nodeFor(app, 'panner').pan.events.at(-1).value, .33);
+    assert.deepEqual(app.audioNodes.filter(n => n.kind === 'constant').map(targetWeight), [0, .25, .75, 0]);
+    await app.change('waveform-mode', 'bell');
+    await app.ui.play.fire('click');
+    const finalSample = app.ui['bell-sample'].textContent;
+    app.tick(1);
+    assert.equal(app.ui['bell-sample'].textContent, finalSample);
+  }
 });
 
 test('reverb persists past the last note, then the output and its tail disconnect', async () => {
@@ -171,17 +318,17 @@ test('reverb persists past the last note, then the output and its tail disconnec
 test('new controls restore, clamp and persist while Rydberg-only controls follow the instrument', async () => {
   const app = autonomous({ attack: 999, waveform: 'invalid', articulation: 'sustain', 'quantum-depth': 5 });
   assert.equal(app.ui['attack-value'].textContent, '250 ms');
-  assert.equal(app.ui.waveform.value, 'triangle');
+  assert.equal(app.ui.waveform.value, '100');
   assert.equal(app.ui['quantum-depth'].value, '4');
   assert.equal(app.ui['quantum-depth'].disabled, true);
   assert.equal(app.ui['articulation-control'].hidden, false);
   assert.equal(app.ui.gate.disabled, true);
   await app.change('quantum-source', 'population');
-  await app.change('waveform', 'sine');
+  await slide(app, 'waveform', 0);
   await slide(app, 'pan', 60);
   const restored = loadApp(app.saved());
   assert.equal(restored.ui['quantum-depth'].disabled, false);
-  assert.equal(restored.ui.waveform.value, 'sine');
+  assert.equal(restored.ui.waveform.value, '0');
   assert.equal(restored.ui['pan-value'].textContent, '60% right');
   await app.change('instrument', 'photonic');
   assert.equal(app.ui['articulation-control'].hidden, true);

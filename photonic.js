@@ -20,6 +20,18 @@
     return choose;
   }
 
+  function pathAmplitude(modes, phase, offset, points) {
+    let real = 0;
+    let imag = 0;
+    for (let k = 0; k < modes; k++) {
+      const angle = phase * (k * k % (2 * modes)) / (2 * modes - 1) - 2 * Math.PI * k * offset / modes;
+      real += Math.cos(angle) / modes;
+      imag += Math.sin(angle) / modes;
+      if (points) points.push([real, imag]);
+    }
+    return { real, imag };
+  }
+
   function phaseColumn(modes, phaseDegrees) {
     // The interferometer is F† D F. Its columns are cyclic shifts of the
     // first column. D is a diagonal mask with one shared phase-spread control.
@@ -31,11 +43,9 @@
     }
     const phase = phaseDegrees * Math.PI / 180;
     for (let offset = 0; offset < modes; offset++) {
-      for (let k = 0; k < modes; k++) {
-        const angle = phase * (k * k % (2 * modes)) / (2 * modes - 1) - 2 * Math.PI * k * offset / modes;
-        real[offset] += Math.cos(angle) / modes;
-        imag[offset] += Math.sin(angle) / modes;
-      }
+      const amplitude = pathAmplitude(modes, phase, offset);
+      real[offset] = amplitude.real;
+      imag[offset] = amplitude.imag;
     }
     return { real, imag };
   }
@@ -196,11 +206,37 @@
     };
   }
 
+  const phraseInputs = (modes, photons) => Array.from({ length: photons }, (_, i) => Math.floor(i * modes / photons));
+
+  function phaseOutputs(modes, photons, phaseDegrees, outputs, distinguishable = false) {
+    const inputs = phraseInputs(modes, photons);
+    const column = phaseColumn(modes, phaseDegrees);
+    return outputs.map(output => {
+      // The first occupied input is mode zero. Keep its partial amplitude
+      // sums to draw exactly the same paths that build the transfer matrix.
+      const points = [[0, 0]];
+      pathAmplitude(modes, phaseDegrees * Math.PI / 180, output, points);
+      // Inclusion-exclusion for P(at least one photon in this output).
+      // For distinct occupied inputs, E[choose(N,k)] is the kth elementary
+      // symmetric sum of the single-input weights, times k! for identical bosons.
+      const moments = [1];
+      for (const input of inputs) {
+        const offset = (output - input + modes) % modes;
+        const weight = column.real[offset] ** 2 + column.imag[offset] ** 2;
+        for (let k = moments.length; k >= 1; k--) {
+          moments[k] = (moments[k] ?? 0) + moments[k - 1] * weight * (distinguishable ? 1 : k);
+        }
+      }
+      const chance = moments.slice(1).reduce((sum, moment, i) => sum + (i % 2 ? -moment : moment), 0);
+      return { points, noteProbability: Math.max(0, Math.min(1, chance)) };
+    });
+  }
+
   function distribution(modes, photons, phaseDegrees, distinguishable = false) {
     if (!Number.isInteger(modes) || modes < 1 || modes > 128 || !Number.isInteger(photons) ||
         photons < 1 || photons > modes || !Number.isFinite(phaseDegrees)) throw new RangeError('Invalid photonic circuit.');
     const input = new Uint8Array(modes);
-    for (let i = 0; i < photons; i++) input[Math.floor(i * modes / photons)] = 1;
+    for (const mode of phraseInputs(modes, photons)) input[mode] = 1;
     return distributionFor(input, phaseTransfer(modes, phaseDegrees), distinguishable);
   }
 
@@ -257,7 +293,7 @@
   }
 
   const api = { beatCount, beatSeconds, feedbackSteps, feedbackStepSeconds, defaultPreset, presets, distribution, phrase,
-    neighborTransfer, distributionFor, startingInput, feedbackPhrase };
+    neighborTransfer, distributionFor, startingInput, feedbackPhrase, phaseOutputs };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else globalThis.PhotonicSequencer = api;
 })();

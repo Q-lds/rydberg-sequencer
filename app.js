@@ -39,6 +39,7 @@
   let drag;
   let audio;
   let run;
+  let manualWaveform = Number(ui.waveform.value);
   let fileRequest = 0;
   let passSequence = 0;
   let previewSeed = 0;
@@ -258,23 +259,84 @@
   const selectedTempo = () => Number(ui.tempo.value) / 100;
 
   const synthesisRanges = {
-    attack: [1, 250], cutoff: [0, 100], resonance: [0, 12], 'quantum-depth': [0, 4],
+    waveform: [0, 300], attack: [1, 250], cutoff: [0, 100], resonance: [0, 12], 'quantum-depth': [0, 4],
     fm: [0, 100], ring: [0, 100], reverb: [0, 100], pan: [-100, 100],
   };
   const synthesisChoices = {
-    waveform: ['triangle', 'sine', 'square', 'sawtooth'],
+    'waveform-mode': ['manual', 'quantum', 'bell'],
+    'bell-preparation': ['entangled', 'dephased'],
     articulation: ['retrigger', 'sustain'],
     'quantum-source': ['off', 'population', 'activity'],
   };
   const noteSettings = () => ({
     attack: Number(ui.attack.value) / 1000, gate: selectedGate(), release: selectedRelease(),
-    waveform: ui.waveform.value, fm: Number(ui.fm.value) / 100, ring: Number(ui.ring.value) / 100,
+    fm: Number(ui.fm.value) / 100, ring: Number(ui.ring.value) / 100,
   });
   const outputSettings = () => ({
-    volume: selectedVolume(), cutoff: Number(ui.cutoff.value), resonance: Number(ui.resonance.value),
+    waveform: manualWaveform, volume: selectedVolume(), cutoff: Number(ui.cutoff.value), resonance: Number(ui.resonance.value),
     quantumSource: isPhotonic() ? 'off' : ui['quantum-source'].value, quantumDepth: Number(ui['quantum-depth'].value),
-    reverb: Number(ui.reverb.value) / 100, pan: Number(ui.pan.value) / 100,
+    reverb: Number(ui.reverb.value) / 100, pan: run?.bellPan ?? Number(ui.pan.value) / 100,
   });
+
+  function showWaveform(position) {
+    const rounded = Math.round(position);
+    const left = Math.floor(rounded / 100);
+    const fraction = rounded % 100;
+    const name = i => synthesis.waveforms[i][0].toUpperCase() + synthesis.waveforms[i].slice(1);
+    const label = fraction ? `${name(left)} ${100 - fraction}% · ${name(left + 1)} ${fraction}%` : name(left);
+    ui.waveform.value = rounded;
+    if (ui['waveform-value'].textContent !== label) {
+      ui['waveform-value'].textContent = label;
+    }
+    ui.waveform.setAttribute('aria-valuetext', label);
+  }
+
+  function configureWaveform(take, start) {
+    const mode = ui['waveform-mode'].value;
+    const walk = mode === 'quantum';
+    const bell = mode === 'bell' ? synthesis.createBellModulator(ui['bell-preparation'].value) : null;
+    ui['bell-panel'].hidden = !bell;
+    ui['waveform-control'].hidden = ui['pan-control'].hidden = Boolean(bell);
+    if (bell) {
+      ui['bell-outcome'].textContent = 'Press Play to measure a pair.';
+      ui['bell-sample'].textContent = '0 pairs · Sample S —';
+      ui['bell-theory'].textContent = `Model S ${bell.expected.toFixed(2)} · Local bound 2`;
+    }
+    if (take?.effects) {
+      take.waveformWalk = walk ? synthesis.createWaveformWalk(manualWaveform) : null;
+      take.waveformStart = start;
+      take.bell = bell;
+      take.bellTick = -1;
+      if (bell) {
+        // Reuse the draws when switching preparations during this take.
+        take.bellSeed ??= crypto.getRandomValues(new Uint32Array(1))[0];
+        advanceBellPair(take);
+      } else {
+        take.bellPan = null;
+        take.effects.update(outputSettings());
+        take.effects.waveformMix.set(manualWaveform);
+      }
+    }
+    ui.waveform.disabled = Boolean(walk && take?.effects);
+    ui['waveform-help'].textContent = walk
+      ? 'The mean position of a simulated four-state quantum walk moves the blend. Set its starting position while stopped.'
+      : 'Drag to blend two neighboring waveforms, even while a note is sounding.';
+    showWaveform(manualWaveform);
+  }
+
+  function advanceBellPair(take) {
+    const tick = Math.max(0, Math.floor((audio.currentTime - take.waveformStart) / .5));
+    if (tick === take.bellTick) return;
+    take.bellTick = tick;
+    const draw = stream => randomFor(tick, stream, take.bellSeed);
+    const x = Number(draw(0) >= .5), y = Number(draw(1) >= .5);
+    const { a, b, trials, observed } = take.bell.measure(x, y, draw(2), draw(3));
+    take.effects.waveformMix.set(a === 1 ? 0 : 200);
+    take.bellPan = b === 1 ? -.75 : .75;
+    take.effects.update(outputSettings());
+    ui['bell-outcome'].textContent = `${a === 1 ? 'Sine' : 'Square'} · ${b === 1 ? 'left' : 'right'} (A${x}, B${y})`;
+    ui['bell-sample'].textContent = `${trials} ${trials === 1 ? 'pair' : 'pairs'} · Sample S ${observed === null ? '—' : observed.toFixed(2)}`;
+  }
 
   function reflectMusicalControls() {
     ui['tempo-value'].textContent = `${selectedTempo()}×`;
@@ -673,6 +735,44 @@
       : 'Press Play phrase to measure the output.';
   }
 
+  function drawPhaseSketch() {
+    const { pitches, photons } = selectedPhotonicPreset();
+    const phase = Number(ui['photonic-phase'].value);
+    const outputs = photonics.phaseOutputs(photonics.beatCount * pitches.length, photons, phase,
+      [0, 1], ui['photonic-distinguishable'].checked);
+    const percent = p => {
+      if (p > 1e-12 && p < .0005) return '<0.1%';
+      if (p < 1 - 1e-12 && p > .9995) return '>99.9%';
+      return Number((100 * p).toFixed(1)) + '%';
+    };
+    const notes = pitches.slice(0, 2).map(noteName);
+    const chances = [];
+    outputs.forEach(({ points }, index) => {
+      const [real, imag] = points.at(-1);
+      const probability = real * real + imag * imag;
+      chances.push(percent(probability));
+      // Global phase is inaudible. Orient the resultant to the right so each
+      // chain fits the same scale; the angles between its paths are preserved.
+      const angle = probability < 1e-24 ? 0 : Math.atan2(imag, real);
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const xs = points.map(([x, y]) => 120 * (x * cos + y * sin));
+      const ys = points.map(([x, y]) => 120 * (x * sin - y * cos));
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const coords = xs.map((x, i) => [(x - cx).toFixed(2), (ys[i] - cy).toFixed(2)]);
+      const steps = coords.slice(1).map((end, i) =>
+        `<path d="M${coords[i]} L${end}" marker-end="url(#phase-arrow-tip)"/>`).join('');
+      const [startX, startY] = coords[0], [endX, endY] = coords.at(-1);
+      const key = index === 0 ? 'first' : 'second';
+      ui[`phase-paths-${key}`].innerHTML = `<g class="path-steps">${steps}</g>
+        <circle class="phase-origin" cx="${startX}" cy="${startY}" r="4"/>
+        <circle class="phase-end" cx="${endX}" cy="${endY}" r="2.4"/>`;
+      ui[`phase-note-${key}`].textContent = `${notes[index]} · ${chances[index]}`;
+    });
+    ui['phase-sketch-description'].textContent = `From one C4 input, the chance of reaching ${notes[0]} on beat 1 is ${chances[0]}, and ${notes[1]} is ${chances[1]}.`;
+    ui['phase-phrase-odds'].textContent = `With all ${photons} photons, beat 1 plays ${notes[0]} in ${percent(outputs[0].noteProbability)} of phrases and ${notes[1]} in ${percent(outputs[1].noteProbability)}.`;
+  }
+
   function reflectPhotonicControls() {
     const feedback = Boolean(selectedPhotonicPreset().feedback);
     for (const key of ['photonic-mixing-controls', 'photonic-feedback-help', 'photonic-feedback-input']) ui[key].hidden = !feedback;
@@ -684,7 +784,10 @@
     ui['photonic-mixing'].setAttribute('aria-valuetext', `${ui['photonic-mixing'].value} percent reflectivity`);
     photonicDistribution = null;
     if (feedback) clearFeedbackGrid();
-    else drawPhotonicGrid();
+    else {
+      drawPhaseSketch();
+      drawPhotonicGrid();
+    }
   }
 
   function reflectPhotonicTempo() {
@@ -764,6 +867,9 @@
         const value = saved?.synthesis?.[name];
         if (choices.includes(value)) ui[name].value = value;
       }
+      const legacyWave = synthesis.waveforms.indexOf(saved?.synthesis?.waveform);
+      if (legacyWave >= 0) ui.waveform.value = 100 * legacyWave;
+      manualWaveform = Number(ui.waveform.value);
       if (Array.isArray(saved?.added)) demoSetup.added = new Set(saved.added.filter(isPitch).slice(0, maxAtoms));
       if (Array.isArray(saved?.removed)) demoSetup.removed = new Set(saved.removed.filter(isPitch));
       for (const [key, point] of Object.entries(saved?.positions || {})) {
@@ -780,6 +886,7 @@
       // The sequencer is also usable in browsers with storage disabled.
     }
     if (isControlled()) ui.autonomous.checked = true;
+    configureWaveform();
     reflectEvolution();
     reflectPlayback();
     setSong(demo);
@@ -810,6 +917,7 @@
         synthesis: Object.fromEntries([
           ...Object.keys(synthesisRanges).map(name => [name, Number(ui[name].value)]),
           ...Object.keys(synthesisChoices).map(name => [name, ui[name].value]),
+          ['waveform', manualWaveform],
         ]),
         positions: Object.fromEntries(demoSetup.positions), added: [...demoSetup.added], removed: [...demoSetup.removed],
       }));
@@ -842,6 +950,8 @@
       slot.bus.disconnect();
     }
     ended.effects?.disconnect();
+    ui.waveform.disabled = false;
+    showWaveform(manualWaveform);
     ui.articulation.disabled = false;
     ui.play.textContent = ended.autonomous ? 'Play' : 'Play phrase';
     if (ended.photonic) {
@@ -923,7 +1033,7 @@
         voice.cancel();
         const updated = timedVoice(take, voice, now, slot.settings);
         if (!updated) return [];
-        updated.cancel = synthesis.trigger(audio, slot.bus, updated, slot.voices);
+        updated.cancel = synthesis.trigger(audio, slot.bus, updated, slot.voices, take.effects.waveformMix);
         return [updated];
       });
       slot.end = slot.voices.reduce((end, voice) => Math.max(end, voice.end), slot.time);
@@ -1042,11 +1152,17 @@
     bus.connect(take.effects.input);
     take.scheduled.push({ index, pass, time, end: voices.reduce((end, voice) => Math.max(end, voice.end), time), voices, settings, bus });
     for (const voice of voices) {
-      voice.cancel = synthesis.trigger(audio, bus, voice, voices);
+      voice.cancel = synthesis.trigger(audio, bus, voice, voices, take.effects.waveformMix);
     }
   }
 
   function schedule(take) {
+    if (take.bell) advanceBellPair(take);
+    if (take.waveformWalk) {
+      const position = take.waveformWalk(Math.max(0, audio.currentTime - take.waveformStart));
+      take.effects.waveformMix.set(position);
+      showWaveform(position);
+    }
     if (take.feedback) return scheduleFeedback(take);
     let now = audio.currentTime;
     showReadout(take, now);
@@ -1211,7 +1327,7 @@
       take.effects = synthesis.createOutput(audio, outputSettings());
       if (autonomous) {
         ui.articulation.disabled = true;
-        if (ui.articulation.value === 'sustain') take.sustain = synthesis.createSustain(audio, take.effects.input);
+        if (ui.articulation.value === 'sustain') take.sustain = synthesis.createSustain(audio, take.effects.input, take.effects.waveformMix);
       }
       ui[live ? 'live' : 'play'].textContent = 'Stop';
       if (photonic) {
@@ -1254,6 +1370,7 @@
       }
       take.rate = selectedTempo();
       take.anchorAudio = audio.currentTime + .12;
+      configureWaveform(take, take.anchorAudio);
       schedule(take);
       take.timer = setInterval(() => {
         try { schedule(take); }
@@ -1405,6 +1522,11 @@
   ui.strength.addEventListener('change', save);
   for (const name of ['gate', 'release', 'volume', 'tempo', ...Object.keys(synthesisRanges)]) {
     ui[name].addEventListener('input', () => {
+      if (name === 'waveform') {
+        manualWaveform = Number(ui.waveform.value);
+        run?.effects?.waveformMix.set(manualWaveform);
+        showWaveform(manualWaveform);
+      }
       reflectMusicalControls();
       if (['volume', 'cutoff', 'resonance', 'quantum-depth', 'reverb', 'pan'].includes(name)) run?.effects?.update(outputSettings());
       if (name === 'tempo') changeTempo();
@@ -1420,11 +1542,7 @@
     ui[name].addEventListener('change', () => {
       reflectMusicalControls();
       if (name === 'quantum-source') run?.effects?.update(outputSettings());
-      if (name === 'waveform' && run?.feedback) {
-        run.retimedSound.clear();
-        discardFutureSlots(run, audio.currentTime);
-        schedule(run);
-      }
+      if (name === 'waveform-mode' || name === 'bell-preparation') configureWaveform(run, audio?.currentTime);
       save();
     });
   }
