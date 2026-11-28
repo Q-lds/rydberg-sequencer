@@ -223,6 +223,100 @@ test('the quantum walk drives the audible blend on both instruments and keeps th
   }
 });
 
+test('weak-pair shots preserve conditional coherence through the drive and use the selected strength', () => {
+  const { createWeakPair } = require('../physics.js');
+  const { randomFor } = require('../autonomous.js');
+  for (const [draw, expected] of [[.1, .45], [.9, .55]]) {
+    const shot = createWeakPair().measure(.1, draw);
+    close(shot.before, .5);
+    close(shot.after, expected);
+  }
+  // Independent density-matrix evolution in the |00⟩, −i|Ψ+⟩ basis.
+  const pair = createWeakPair();
+  const c = Math.cos(Math.PI / 48), s = Math.sin(Math.PI / 48);
+  let p = .5, coherence = .5;
+  for (let i = 0; i < 120; i++) {
+    if (i) {
+      const before = s * s * (1 - p) + c * c * p + 2 * s * c * coherence;
+      coherence = s * c * (1 - 2 * p) + (c * c - s * s) * coherence;
+      p = before;
+    }
+    const strength = i < 50 ? 0 : [1, .35, .1][i % 3];
+    const draw = randomFor(i, 0, 431);
+    const shot = pair.measure(strength, draw);
+    close(shot.before, p);
+    const pPlus = (1 - strength) / 2 + strength * p;
+    const plus = draw >= 1 - pPlus;
+    const likelihood = plus ? pPlus : 1 - pPlus;
+    p = p * (1 + (plus ? strength : -strength)) / (2 * likelihood);
+    coherence *= Math.sqrt(1 - strength ** 2) / (2 * likelihood);
+    close(shot.after, p);
+    assert.equal(shot.outcome, Number(plus));
+    assert.equal(pair.shots, i + 1);
+  }
+});
+
+test('weak-pair playback applies each probe to the audible blend, including across loops and live edits', async () => {
+  for (const config of [{ autonomous: true, autonomousPitches: [60], initialConfiguration: '1' },
+    {}, { instrument: 'photonic' }, { instrument: 'photonic', photonicPreset: 'autonomous' }]) {
+    const app = sound({ ...config, loop: true, synthesis: { waveform: 30, pan: 33, 'waveform-mode': 'weak-pair', 'probe-strength': 10 } });
+    const sources = () => app.audioNodes.filter(n => n.kind === 'constant').slice(-4);
+    const result = () => app.ui['weak-shot'].textContent;
+    assert.equal(app.ui['weak-pair-panel'].hidden, false);
+    assert.equal(app.ui.waveform.disabled, true);
+    assert.equal(app.ui.waveform.value, '150');
+    await app.ui.play.fire('click');
+    advance(app, .13);
+    const first = result();
+    assert.match(first, /^Shot 1 .*50\.0% → (45|55)\.0%$/);
+    const firstPosition = first.includes('(+)') ? 165 : 135;
+    assert.equal(Number(app.ui.waveform.value), firstPosition);
+    sources().forEach((node, i) => close(targetWeight(node), Math.max(0, 1 - Math.abs(firstPosition / 100 - i))));
+    await slide(app, 'probe-strength', 100);
+    assert.equal(first, result());
+    advance(app, .38);
+    assert.match(result(), /^Shot 2 .* → (0|100)\.0%$/);
+    const endpoint = result().includes('(+)') ? 300 : 0;
+    assert.equal(Number(app.ui.waveform.value), endpoint);
+    sources().forEach((node, i) => close(targetWeight(node), Number(100 * i === endpoint)));
+    await slide(app, 'probe-strength', 0);
+    await slide(app, 'tempo', 150);
+    advance(app, 5.64);
+    const last = result();
+    assert.match(last, /^Shot 23 .* (\d+\.\d%) → \1$/);
+    assert.equal(app.saved().synthesis.waveform, 30);
+    assert.equal(loadApp(app.saved()).ui['probe-strength'].value, '0');
+    await app.ui.play.fire('click');
+    app.tick(.5);
+    assert.equal(result(), last);
+    await slide(app, 'probe-strength', 10);
+    await app.ui.play.fire('click');
+    app.tick(.13);
+    assert.equal(result(), first);
+    await app.change('waveform-mode', 'manual');
+    assert.equal(app.ui['weak-pair-panel'].hidden, true);
+    assert.equal(app.ui.waveform.disabled, false);
+    assert.equal(app.ui.waveform.value, '30');
+    sources().forEach((node, i) => close(targetWeight(node), [.7, .3, 0, 0][i]));
+    close(nodeFor(app, 'panner').pan.events.at(-1).value, .33);
+  }
+});
+
+test('a late waveform timer carries all intervening probe outcomes into the audible shot', async () => {
+  const app = sound({ loop: true, instrument: 'photonic', synthesis: { 'waveform-mode': 'weak-pair' } });
+  await app.ui.play.fire('click');
+  advance(app, 1.91);
+  const expected = app.ui['weak-shot'].textContent;
+  const weights = () => app.audioNodes.filter(n => n.kind === 'constant').slice(-4).map(targetWeight);
+  const blend = weights();
+  await app.ui.play.fire('click');
+  await app.ui.play.fire('click');
+  app.tick(1.91);
+  assert.match(expected, /^Shot 8 /);
+  assert.equal(app.ui['weak-shot'].textContent, expected);
+  weights().forEach((weight, i) => close(weight, blend[i]));
+});
+
 test('Bell sampling matches rotated two-qubit projectors, fair marginals and the four-setting CHSH score', () => {
   require('../synthesis.js');
   for (const state of ['entangled', 'dephased']) {

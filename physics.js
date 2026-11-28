@@ -423,6 +423,30 @@
     return { outcome: favorsGround ? 0 : 1, probability: outcomeWeight / (ground + excited) };
   }
 
+  function createWeakPair() {
+    // In the symmetric blockade subspace the state is g|00⟩ − i e|Ψ+⟩.
+    // The resonant drive rotates the two real coefficients between probes.
+    const basis = [0, 1];
+    const state = [Math.SQRT1_2, Math.SQRT1_2];
+    const cos = Math.cos(Math.PI / 48), sin = Math.sin(Math.PI / 48);
+    let shots = 0;
+    return {
+      get shots() { return shots; },
+      measure(strength, draw) {
+        if (shots > 0) {
+          const [g, e] = state;
+          state[0] = cos * g - sin * e;
+          state[1] = sin * g + cos * e;
+        }
+        const before = Math.min(1, state[1] ** 2);
+        // Bit 1 labels the collective Bell state in this basis.
+        const { outcome } = applyProbe(basis, state, 0, strength, draw);
+        shots++;
+        return { outcome, before, after: Math.min(1, state[1] ** 2) };
+      },
+    };
+  }
+
   function boardMask(sites, mask) {
     return sites.reduce((current, site, local) => current | ((mask & (1 << local)) ? 1 << site : 0), 0);
   }
@@ -616,7 +640,7 @@
 
   const physics = { evolutions, gridPoints, distance, blockade, blockadeDistance, unitsPerMicrometer, interactionPairs, buildPhysics, readout, restChance,
     rydbergBoardPoint, rydbergLayoutIssue, maxControlledAtoms,
-    boardMask, basisSummary, freshReadout, weakReadouts };
+    boardMask, basisSummary, freshReadout, weakReadouts, createWeakPair };
   if (typeof module === 'object' && module.exports) module.exports = physics;
   else globalThis.RydbergPhysics = physics;
 })();

@@ -120,6 +120,14 @@ seed. The browser computes the joint probabilities and renders the audio locally
 See the [CHSH tutorial](https://quantum.cloud.ibm.com/docs/en/tutorials/chsh-inequality)
 for the measurement principle.
 
+**Weak measurement · waveform blend** probes the same driven two-atom pair
+four times per second. Its probability of occupying the symmetric Bell state
+`(|10⟩ + |01⟩)/√2` sets the position on the sine-to-sawtooth blend.
+Each shot shows its sign and the probability before and after the measurement.
+Adjust **Probe strength** during playback. At 0% the drive acts alone, while
+100% projects the blend onto either endpoint. Replaying starts the pair at
+50% with the same sequence of random draws for the duration of the page visit.
+
 The low-pass filter has a logarithmic cutoff from 80 Hz to 18 kHz and up to
 12 dB of resonance above the Butterworth setting. In Autonomous Rydberg playback,
 **Sustain** holds a pitch through consecutive draws, across cycle boundaries

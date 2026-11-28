@@ -153,18 +153,19 @@
           </div>
           <p id="tempo-help" class="subtle">0.5× is half speed. 2× is double. You can change tempo while playing.</p>
           <p id="music-help" class="subtle">Attack sets the fade in. Gate sets note length and release adds a fading tail.</p>
-          <details class="sound-details">
+          <details class="sound-details" open>
             <summary>Voice and filter</summary>
             <div class="music-sliders">
               <div class="parameter-field">
                 <span class="parameter-name">
                   <label for="rydberg-waveform-mode">Waveform control</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Manual blends adjacent waveforms. Quantum walk moves that blend using the mean position of a simulated four-site walk. Bell pair measures two simulated qubits to choose the waveform and its stereo position together.">?</button>
+                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Manual blends adjacent waveforms. Quantum walk follows a four-site walk. Bell pair chooses waveform and pan together. Weak measurement repeatedly probes one driven pair and uses its updated Bell-state probability to blend the waveforms.">?</button>
                 </span>
                 <select id="rydberg-waveform-mode" data-ui="waveform-mode">
                   <option value="manual">Manual</option>
                   <option value="quantum">Quantum walk</option>
                   <option value="bell">Bell pair · waveform and pan</option>
+                  <option value="weak-pair">Weak measurement · waveform blend</option>
                 </select>
               </div>
               <div class="parameter-field" data-ui="articulation-control" hidden>
@@ -178,6 +179,15 @@
                 </select>
               </div>
               <p id="articulation-help" class="subtle sound-help" data-ui="articulation-help" hidden>Sustain holds notes across consecutive samples and releases them when their excitation is absent.</p>
+              <div class="waveform-blend" data-ui="weak-pair-panel" hidden>
+                <div class="section-heading">
+                  <label for="rydberg-probe-strength">Probe strength</label>
+                  <output data-ui="probe-strength-value" for="rydberg-probe-strength">35%</output>
+                </div>
+                <input id="rydberg-probe-strength" data-ui="probe-strength" type="range" min="0" max="100" step="1" value="35" aria-describedby="weak-pair-help">
+                <p id="weak-pair-help" class="subtle">Four times a second, a probe checks the same two driven atoms for a shared excitation. Try 10% for small nudges on a held note. At 0% only the drive moves the blend. At 100% each shot lands on sine or sawtooth.</p>
+                <p data-ui="weak-shot">Before the first probe · 50% Bell-state probability</p>
+              </div>
               <div class="waveform-blend" data-ui="waveform-control">
                 <div class="section-heading">
                   <label for="rydberg-waveform">Waveform blend</label>
@@ -697,6 +707,13 @@
         </div>
       </section>
       <h3 class="ref-guides-heading">Instrument guides</h3>
+      <details class="ref-guide"><summary>Weak measurement and waveform blend</summary>
+        <div class="panel guide">
+          <p>Two simulated Rydberg atoms share a drive. Blockade allows at most one excitation. The drive rotates the pair between both atoms off, |00⟩, and one excitation shared coherently between them, (|10⟩ + |01⟩)/√2. This second state is the Bell state that the probe detects. The pair controls the timbre of either instrument independently of the atoms or photons that choose the notes.</p>
+          <p>Every quarter second, a probe gives a + or − result. A + favors the Bell state and a − favors both atoms off. The shot readout shows the Bell-state probability just before and just after that probe. The pair carries its updated state into the next quarter second. The updated probability moves the blend from sine through triangle and square to sawtooth.</p>
+          <p>Try <strong>10% probe strength</strong>. Starting at 50%, a − shot moves the probability to 45%, which gives 65% triangle and 35% square. Turn the strength up while listening to hear a stronger measurement on the next shot. Each new Play starts at 50% and reuses the same random draws until you reload the page, so you can compare strengths from the same starting point.</p>
+        </div>
+      </details>
       <details class="ref-guide"><summary>Bell pairs, waveform and stereo position</summary>
         <div class="panel guide">
           <p>Every half second, the synth prepares a fresh simulated pair. Each qubit gets one of two randomly chosen measurement settings. The first result selects sine (+) or square (−). The second selects left (+) or right (−). Each result alone is a fair coin in both preparations.</p>

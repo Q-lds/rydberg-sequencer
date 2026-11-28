@@ -1,6 +1,6 @@
 (() => {
   const { evolutions, gridPoints, distance, blockade, interactionPairs, buildPhysics, readout, restChance,
-    boardMask, freshReadout, weakReadouts, rydbergLayoutIssue, maxControlledAtoms } = globalThis.RydbergPhysics;
+    boardMask, freshReadout, weakReadouts, createWeakPair, rydbergLayoutIssue, maxControlledAtoms } = globalThis.RydbergPhysics;
   const { clock, experiments, configurationMask } = globalThis.RydbergExperiments;
   const { randomFor, createCycleRunner } = globalThis.RydbergAutonomous;
   const { parseMidi, tempoClock, midiLimits } = globalThis.RydbergMidi;
@@ -40,6 +40,7 @@
   let audio;
   let run;
   let manualWaveform = Number(ui.waveform.value);
+  let weakPairSeed;
   let fileRequest = 0;
   let passSequence = 0;
   let previewSeed = 0;
@@ -260,10 +261,10 @@
 
   const synthesisRanges = {
     waveform: [0, 300], attack: [1, 250], cutoff: [0, 100], resonance: [0, 12], 'quantum-depth': [0, 4],
-    fm: [0, 100], ring: [0, 100], reverb: [0, 100], pan: [-100, 100],
+    'probe-strength': [0, 100], fm: [0, 100], ring: [0, 100], reverb: [0, 100], pan: [-100, 100],
   };
   const synthesisChoices = {
-    'waveform-mode': ['manual', 'quantum', 'bell'],
+    'waveform-mode': ['manual', 'quantum', 'bell', 'weak-pair'],
     'bell-preparation': ['entangled', 'dephased'],
     articulation: ['retrigger', 'sustain'],
     'quantum-source': ['off', 'population', 'activity'],
@@ -294,7 +295,11 @@
   function configureWaveform(take, start) {
     const mode = ui['waveform-mode'].value;
     const walk = mode === 'quantum';
+    const weak = mode === 'weak-pair';
+    const startingBlend = weak ? 150 : manualWaveform;
     const bell = mode === 'bell' ? synthesis.createBellModulator(ui['bell-preparation'].value) : null;
+    ui['weak-pair-panel'].hidden = !weak;
+    if (weak) ui['weak-shot'].textContent = 'Before the first probe · 50% Bell-state probability';
     ui['bell-panel'].hidden = !bell;
     ui['waveform-control'].hidden = ui['pan-control'].hidden = Boolean(bell);
     if (bell) {
@@ -304,6 +309,12 @@
     }
     if (take?.effects) {
       take.waveformWalk = walk ? synthesis.createWaveformWalk(manualWaveform) : null;
+      take.weakPair = weak ? createWeakPair() : null;
+      if (weak) {
+        // Replaying on this page gives a matched set of draws for comparing strengths.
+        weakPairSeed ??= crypto.getRandomValues(new Uint32Array(1))[0];
+        take.probeStrength = Number(ui['probe-strength'].value) / 100;
+      }
       take.waveformStart = start;
       take.bell = bell;
       take.bellTick = -1;
@@ -314,14 +325,32 @@
       } else {
         take.bellPan = null;
         take.effects.update(outputSettings());
-        take.effects.waveformMix.set(manualWaveform);
+        take.effects.waveformMix.set(startingBlend);
       }
     }
-    ui.waveform.disabled = Boolean(walk && take?.effects);
-    ui['waveform-help'].textContent = walk
+    ui.waveform.disabled = weak || Boolean(walk && take?.effects);
+    ui['waveform-help'].textContent = weak
+      ? 'The Bell-state probability sets the blend. The midpoint mixes triangle and square equally.'
+      : walk
       ? 'The mean position of a simulated four-state quantum walk moves the blend. Set its starting position while stopped.'
       : 'Drag to blend two neighboring waveforms, even while a note is sounding.';
-    showWaveform(manualWaveform);
+    showWaveform(startingBlend);
+  }
+
+  function advanceWeakPair(take) {
+    const pair = take.weakPair;
+    const due = 1 + Math.floor((audio.currentTime - take.waveformStart) / .25);
+    if (pair.shots >= due) return;
+    // Every probe conditions the next, even if the playback timer wakes late.
+    let shot;
+    while (pair.shots < due) {
+      shot = pair.measure(take.probeStrength, randomFor(pair.shots, 0, weakPairSeed));
+    }
+    const position = 300 * shot.after;
+    take.effects.waveformMix.set(position);
+    showWaveform(position);
+    const percent = p => (100 * p).toFixed(1) + '%';
+    ui['weak-shot'].textContent = `Shot ${pair.shots} (${shot.outcome ? '+' : '−'}) · Bell-state probability ${percent(shot.before)} → ${percent(shot.after)}`;
   }
 
   function advanceBellPair(take) {
@@ -356,6 +385,7 @@
     const pan = Number(ui.pan.value);
     const values = {
       attack: `${ui.attack.value} ms`,
+      'probe-strength': `${ui['probe-strength'].value}%`,
       cutoff: `${Math.round(synthesis.cutoffFor(Number(ui.cutoff.value))).toLocaleString('en-US')} Hz`,
       resonance: `${ui.resonance.value} dB`,
       'quantum-depth': `${ui['quantum-depth'].value} ${Number(ui['quantum-depth'].value) === 1 ? 'octave' : 'octaves'}`,
@@ -950,8 +980,10 @@
       slot.bus.disconnect();
     }
     ended.effects?.disconnect();
-    ui.waveform.disabled = false;
-    showWaveform(manualWaveform);
+    if (ui['waveform-mode'].value !== 'weak-pair') {
+      ui.waveform.disabled = false;
+      showWaveform(manualWaveform);
+    }
     ui.articulation.disabled = false;
     ui.play.textContent = ended.autonomous ? 'Play' : 'Play phrase';
     if (ended.photonic) {
@@ -1157,6 +1189,7 @@
   }
 
   function schedule(take) {
+    if (take.weakPair) advanceWeakPair(take);
     if (take.bell) advanceBellPair(take);
     if (take.waveformWalk) {
       const position = take.waveformWalk(Math.max(0, audio.currentTime - take.waveformStart));
@@ -1526,6 +1559,10 @@
         manualWaveform = Number(ui.waveform.value);
         run?.effects?.waveformMix.set(manualWaveform);
         showWaveform(manualWaveform);
+      }
+      if (name === 'probe-strength' && run?.weakPair) {
+        advanceWeakPair(run);
+        run.probeStrength = Number(ui[name].value) / 100;
       }
       reflectMusicalControls();
       if (['volume', 'cutoff', 'resonance', 'quantum-depth', 'reverb', 'pan'].includes(name)) run?.effects?.update(outputSettings());
