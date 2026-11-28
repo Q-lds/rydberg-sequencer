@@ -84,7 +84,33 @@ retimes upcoming events while keeping the current musical position. Already
 sounding retriggered notes finish their envelope at the original pitch and
 rate. **Volume** controls the whole mix, including release and reverb tails.
 
-Under **Sound → Voice and filter**, drag **Waveform blend** from sine through
+Under **Sound → Voice and filter**, new sessions start with **Particle on a ring**.
+Each note plays the probability density at a fixed point on a simulated free
+quantum ring. The note pitch sets the rate of one complete recurrence.
+Move **Amplitude** and **Phase** for any of the five momentum levels while a
+note is sounding. Amplitude is a relative weight from 0–100%. Phase runs from
+0–360°. Each edit updates the one-cycle trace and crossfades the sounding
+voice over 15 ms, preserving the note's timing and envelope. During rapid
+drags the next fade takes the latest setting. The trace shows the target
+waveform before filtering and effects.
+
+**Fill levels together** sets amplitudes from the lowest level up and keeps
+the phases you chose. A fill of 3 gives equal amplitude to levels 0, 1, and 2.
+Sweep the phase of level 2 to move the third and fourth harmonics relative to
+the fundamental. Lower its amplitude to fade both overtones. A single occupied
+level has constant density and gives silence, as does setting every amplitude
+to zero.
+
+The ring is a separate sound source for both instruments. In units where the
+lowest energy gap is one, state `m` has energy `m²`. With amplitude `a[m]`
+and phase `φ[m]` in radians, the density in units of its time average is
+`|Σ a[m] exp(iφ[m] − 2πi m² f t)|² / Σ a[m]²`. The voice removes the time
+average and applies headroom based on the fully constructive peak. Scaling
+every amplitude equally or adding a common phase leaves the waveform unchanged.
+The custom Web Audio waveforms contain the cosine and sine coefficients of
+each pair's energy difference. [Free particle on a ring](https://books.physics.oregonstate.edu/GMM/ringmot.html).
+
+Choose **Manual** and drag **Waveform blend** from sine through
 triangle and square to sawtooth. Halfway between two shapes gives each a
 50% gain. All four oscillators start in phase on each note. Smoothed gain
 changes reach held notes, release tails on the voice, and newly triggered notes.

@@ -121,12 +121,14 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     createConvolver() { return node('convolver'); }
     createStereoPanner() { return node('panner'); }
     createWaveShaper() { return node('waveshaper'); }
+    createPeriodicWave(real, imag, options) { return { real, imag, ...options }; }
     createBuffer(numberOfChannels, length, rate) {
       const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
       return { numberOfChannels, duration: length / rate, getChannelData: index => channels[index] };
     }
     createOscillator() {
       const oscillator = node('oscillator');
+      oscillator.setPeriodicWave = wave => { oscillator.type = 'custom'; oscillator.wave = wave; };
       let voice;
       oscillator.start = time => {
         oscillator.startTime = time;

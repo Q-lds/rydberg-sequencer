@@ -177,6 +177,117 @@ test('manual blends reach held oscillators live and restore exact named waveform
   assert.equal(loadApp(app.saved()).ui.waveform.value, '175');
 });
 
+// Independent reference: evolve the complex state at the detector and take
+// its squared magnitude. Compare both the visible trace and audible tables.
+function checkRingReadout(app, voice, amplitudes, phases) {
+  const trace = Array.from(app.ui['ring-trace'].attributes.d.matchAll(/[ML]\d+ ([\d.-]+)/g), m => Number(m[1]));
+  const sources = app.audioNodes.filter(node => node.kind === 'constant');
+  const norm = amplitudes.reduce((s, a) => s + a * a, 0);
+  const maxDensity = norm ? amplitudes.reduce((s, a) => s + a, 0) ** 2 / norm : 0;
+  assert.equal(trace.length, 257);
+  for (let i = 0; i < trace.length; i++) {
+    const time = 2 * Math.PI * i / 256;
+    let re = 0, im = 0;
+    amplitudes.forEach((a, m) => {
+      const angle = phases[m] * Math.PI / 180 - m * m * time;
+      re += a * Math.cos(angle);
+      im += a * Math.sin(angle);
+    });
+    const expected = norm ? ((re * re + im * im) / norm - 1) / Math.max(1, maxDensity - 1) : 0;
+    const rendered = voice.carriers.reduce((sample, { wave }, k) => {
+      const band = wave.real.reduce((s, value, h) =>
+        s + value * Math.cos(h * time) + wave.imag[h] * Math.sin(h * time), 0);
+      return sample + targetWeight(sources[k]) * band;
+    }, 0);
+    assert.ok(Math.abs(rendered - expected) < 1e-7);
+    assert.ok(Math.abs(trace[i] - (32 - 29 * expected)) < .00501);
+  }
+}
+
+test('the ring voice and trace reproduce filled levels including older saved preparations', async () => {
+  const app = autonomous({ 'waveform-mode': 'ring-density', articulation: 'sustain', 'ring-levels': 3.65 });
+  assert.equal(app.ui['ring-amp-3'].value, '65');
+  await app.ui.play.fire('click');
+  advance(app, .17);
+  const [voice] = app.voices;
+  for (const carrier of voice.carriers) {
+    assert.equal(carrier.type, 'custom');
+    assert.equal(carrier.wave.disableNormalization, true);
+  }
+  for (const levels of [1, 1.25, 2, 3, 3.6, 5]) {
+    await slide(app, 'ring-levels', levels);
+    advance(app, app.now() + .04);
+    const amplitudes = Array.from({ length: 5 }, (_, m) => Math.max(0, Math.min(1, levels - m)));
+    checkRingReadout(app, voice, amplitudes, [0, 0, 0, 0, 0]);
+    assert.equal(app.voices.length, 1);
+  }
+  assert.equal(app.ui['waveform-control'].hidden, true);
+  await app.change('waveform-mode', 'manual');
+  assert.deepEqual(voice.carriers.map(node => node.type), ['sine', 'triangle', 'square', 'sawtooth']);
+  assert.equal(app.ui['ring-panel'].hidden, true);
+  await app.change('waveform-mode', 'ring-density');
+  assert.ok(voice.carriers.every(node => node.type === 'custom'));
+  const restored = loadApp(app.saved());
+  assert.equal(restored.ui['ring-levels'].value, '5');
+  assert.equal(restored.ui['ring-panel'].hidden, false);
+});
+
+test('live ring edits reach the same sustained note and preserve independent amplitudes and phases', async () => {
+  const app = autonomous({ 'waveform-mode': 'ring-density', articulation: 'sustain' });
+  await app.ui.play.fire('click');
+  advance(app, .17);
+  const [voice] = app.voices;
+  const amps = [.35, .6, 0, .15, .8], phases = [91, 17, 200, 83, 246];
+  await slide(app, 'ring-amp-0', 35);
+  const fadingTables = voice.carriers.map(c => c.wave);
+  for (let m = 0; m < 5; m++) {
+    await slide(app, 'ring-amp-' + m, amps[m] * 100);
+    await slide(app, 'ring-phase-' + m, phases[m]);
+  }
+  // An in-progress fade never has either of its audible tables replaced.
+  voice.carriers.forEach((c, i) => assert.equal(c.wave, fadingTables[i]));
+  advance(app, .23);
+  checkRingReadout(app, voice, amps, phases);
+  assert.equal(app.ui['ring-levels-value'].textContent, 'Custom');
+  const restored = loadApp(app.saved());
+  for (let m = 0; m < 5; m++) {
+    assert.equal(Number(restored.ui['ring-amp-' + m].value), amps[m] * 100);
+    assert.equal(Number(restored.ui['ring-phase-' + m].value), phases[m]);
+  }
+  const trace = app.ui['ring-trace'].attributes.d;
+  const rotated = phases.map(p => (p + 140) % 360);
+  for (let m = 0; m < 5; m++) {
+    await slide(app, 'ring-phase-' + m, rotated[m]);
+    await slide(app, 'ring-amp-' + m, amps[m] * 20);
+  }
+  advance(app, .29);
+  assert.equal(app.ui['ring-trace'].attributes.d, trace);
+  checkRingReadout(app, voice, amps.map(a => .2 * a), rotated);
+  await slide(app, 'ring-levels', 2.25);
+  advance(app, .34);
+  checkRingReadout(app, voice, [1, 1, .25, 0, 0], rotated);
+  for (let m = 0; m < 5; m++) await slide(app, 'ring-amp-' + m, 0);
+  advance(app, .4);
+  checkRingReadout(app, voice, [0, 0, 0, 0, 0], rotated);
+  await slide(app, 'ring-amp-4', 80);
+  advance(app, .45);
+  checkRingReadout(app, voice, [0, 0, 0, 0, .8], rotated);
+  assert.deepEqual(app.voices, [voice]);
+});
+
+test('new sessions use the ring voice and saved classic voices retain their choice', async () => {
+  const fresh = loadApp();
+  assert.equal(fresh.ui['waveform-mode'].value, 'ring-density');
+  assert.equal(loadApp({ synthesis: { waveform: 'sawtooth' } }).ui['waveform-mode'].value, 'manual');
+  for (const instrument of ['rydberg', 'photonic']) {
+    const app = sound({ instrument, synthesis: { 'waveform-mode': 'ring-density' } });
+    await app.ui.play.fire('click');
+    advance(app, 3);
+    assert.ok(app.voices.length > 0);
+    assert.ok(app.voices.every(voice => voice.carriers.every(node => node.type === 'custom')));
+  }
+});
+
 test('the quantum walk drives the audible blend on both instruments and keeps the manual seed across loops', async () => {
   const { diagonalize } = require('./helpers/reference.cjs');
   const { values, vectors } = diagonalize([[0, 1, 0, 0], [1, 0, 1, 0], [0, 1, 0, 1], [0, 0, 1, 0]]);

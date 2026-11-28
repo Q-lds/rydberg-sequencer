@@ -5,6 +5,37 @@
   const smoothing = .015;
   const waveforms = ['sine', 'triangle', 'square', 'sawtooth'];
   const blendWeight = (position, site) => Math.max(0, 1 - Math.abs(position / 100 - site));
+  function ringSpectrum(amplitudes, phases) {
+    const norm = amplitudes.reduce((sum, a) => sum + a * a, 0);
+    const total = amplitudes.reduce((sum, a) => sum + a, 0);
+    // Normalize the state and bound the centered density by its fully
+    // constructive peak. This gain is independent of the relative phases.
+    const denominator = Math.max(norm, total * total - norm);
+    const size = (amplitudes.length - 1) ** 2 + 1;
+    const real = new Float32Array(size), imag = new Float32Array(size);
+    if (denominator > 0) {
+      for (let k = 1; k < amplitudes.length; k++) {
+        for (let j = 0; j < k; j++) {
+          const gap = k * k - j * j;
+          const phase = (phases[k] - phases[j]) * Math.PI / 180;
+          const weight = 2 * amplitudes[k] * amplitudes[j] / denominator;
+          // cos(phase - gap*t) = cos(phase)cos(gap*t) + sin(phase)sin(gap*t).
+          real[gap] += weight * Math.cos(phase);
+          imag[gap] += weight * Math.sin(phase);
+        }
+      }
+    }
+    return { real, imag };
+  }
+
+  function ringCycle({ real, imag }, samples) {
+    return Array.from({ length: samples + 1 }, (_, i) => {
+      const phase = 2 * Math.PI * i / samples;
+      return real.reduce((value, cosine, h) =>
+        value + cosine * Math.cos(h * phase) + imag[h] * Math.sin(h * phase), 0);
+    });
+  }
+
   // Eigenmodes of a four-site open chain with unit nearest-neighbour coupling.
   const walkModes = waveforms.map((_, k) => {
     const angle = (k + 1) * Math.PI / 5;
@@ -59,28 +90,86 @@
     };
   }
 
-  function createWaveformMix(audio, initial) {
-    // One set of smoothed gain controls drives every held and scheduled voice.
-    const sources = waveforms.map((_, site) => {
+  function createWaveformMix(audio, initial, initialSpectrum) {
+    const makeWave = ({ real, imag }) => audio.createPeriodicWave(real, imag, { disableNormalization: true });
+    const blendWeights = position => waveforms.map((_, i) => blendWeight(position, i));
+    let spectrum = initialSpectrum;
+    let ringWaves = spectrum ? Array(2).fill(makeWave(spectrum)) : null;
+    let weights = ringWaves ? [1, 0, 0, 0] : blendWeights(initial);
+    let activeBank = 0, fadeEnd = 0, pending = null;
+    const voices = new Set();
+    const sources = weights.map(weight => {
       const source = audio.createConstantSource();
-      source.offset.value = blendWeight(initial, site);
+      source.offset.value = weight;
       source.start();
       return source;
     });
-    let position = initial;
+    function setShapes(carriers) {
+      carriers.forEach((carrier, i) => {
+        if (ringWaves) carrier.setPeriodicWave(ringWaves[i % 2]);
+        else carrier.type = waveforms[i];
+      });
+    }
+
+    // Only replace the table of a silent, phase-locked oscillator. The audio
+    // clock finishes the fade even when the playback scheduler wakes late.
+    function flush() {
+      const now = audio.currentTime;
+      if (!pending || now < fadeEnd) return;
+      const next = 1 - activeBank;
+      ringWaves[next] = makeWave(pending);
+      pending = null;
+      for (const carriers of voices) carriers[next].setPeriodicWave(ringWaves[next]);
+      fadeEnd = now + smoothing;
+      for (const i of [activeBank, next]) {
+        const gain = sources[i].offset;
+        gain.setValueAtTime(Number(i === activeBank), now);
+        gain.linearRampToValueAtTime(Number(i === next), fadeEnd);
+      }
+      activeBank = next;
+    }
+
     let stopped = false;
     return {
-      set(next) {
-        sources.forEach((source, site) => {
-          const weight = blendWeight(next, site);
-          if (weight !== blendWeight(position, site)) source.offset.setTargetAtTime(weight, audio.currentTime, smoothing);
-        });
-        position = next;
+      flush,
+      set(position, nextSpectrum = null) {
+        const now = audio.currentTime;
+        if (Boolean(nextSpectrum) !== Boolean(ringWaves)) {
+          pending = null;
+          activeBank = 0;
+          fadeEnd = 0;
+          spectrum = nextSpectrum;
+          ringWaves = spectrum ? Array(2).fill(makeWave(spectrum)) : null;
+          voices.forEach(setShapes);
+          weights = ringWaves ? [1, 0, 0, 0] : blendWeights(position);
+          sources.forEach(({ offset }, i) => {
+            offset.cancelScheduledValues(now);
+            offset.setValueAtTime(weights[i], now);
+          });
+        } else if (ringWaves) {
+          if (nextSpectrum === spectrum) return;
+          pending = spectrum = nextSpectrum;
+          flush();
+        } else {
+          const next = blendWeights(position);
+          sources.forEach(({ offset }, i) => {
+            if (next[i] !== weights[i]) offset.setTargetAtTime(next[i], now, smoothing);
+          });
+          weights = next;
+        }
       },
-      connect(gains) { sources.forEach((source, i) => source.connect(gains[i].gain)); },
-      release(gains) { if (!stopped) sources.forEach((source, i) => source.disconnect(gains[i].gain)); },
+      connect(gains, carriers) {
+        voices.add(carriers);
+        setShapes(carriers);
+        sources.forEach((source, i) => source.connect(gains[i].gain));
+      },
+      release(gains, carriers) {
+        voices.delete(carriers);
+        if (!stopped) sources.forEach((source, i) => source.disconnect(gains[i].gain));
+      },
       stop() {
         stopped = true;
+        voices.clear();
         sources.forEach(source => { source.stop(); source.disconnect(); });
       },
     };
@@ -111,7 +200,7 @@
   }
 
   function createOutput(audio, settings) {
-    const waveformMix = createWaveformMix(audio, settings.waveform);
+    const waveformMix = createWaveformMix(audio, settings.waveform, settings.ringSpectrum);
     const input = audio.createGain();
     const filter = audio.createBiquadFilter();
     const unfiltered = audio.createGain();
@@ -186,9 +275,8 @@
     const { pitch, fm, ring } = note;
     const hz = frequency(pitch);
     const envelope = audio.createGain();
-    const carriers = waveforms.map(waveform => {
+    const carriers = waveforms.map(() => {
       const oscillator = audio.createOscillator();
-      oscillator.type = waveform;
       oscillator.frequency.value = hz;
       return oscillator;
     });
@@ -198,7 +286,7 @@
       carrier.connect(gain);
       return gain;
     });
-    waveformMix.connect(gains);
+    waveformMix.connect(gains, carriers);
     const nodes = [...carriers, ...gains, envelope];
     const oscillators = [...carriers];
     envelope.gain.value = 0;
@@ -240,7 +328,7 @@
     const clean = () => {
       if (released) return;
       released = true;
-      waveformMix.release(gains);
+      waveformMix.release(gains, carriers);
       nodes.forEach(node => node.disconnect());
     };
     carriers[0].onended = clean;
@@ -350,5 +438,5 @@
     };
   }
 
-  globalThis.RydbergSynthesis = { waveforms, createWaveformWalk, createBellModulator, cutoffFor, createOutput, trigger, createSustain };
+  globalThis.RydbergSynthesis = { waveforms, ringSpectrum, ringCycle, createWaveformWalk, createBellModulator, cutoffFor, createOutput, trigger, createSustain };
 })();

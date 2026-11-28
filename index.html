@@ -159,9 +159,10 @@
               <div class="parameter-field">
                 <span class="parameter-name">
                   <label for="rydberg-waveform-mode">Waveform control</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Manual blends adjacent waveforms. Quantum walk follows a four-site walk. Bell pair chooses waveform and pan together. Weak measurement repeatedly probes one driven pair and uses its updated Bell-state probability to blend the waveforms.">?</button>
+                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Particle on a ring plays the changing probability density of a simulated particle. Manual blends adjacent waveforms. Quantum walk moves that blend. Bell pair chooses waveform and pan together. Weak measurement moves the blend by probing a driven pair.">?</button>
                 </span>
                 <select id="rydberg-waveform-mode" data-ui="waveform-mode">
+                  <option value="ring-density">Particle on a ring</option>
                   <option value="manual">Manual</option>
                   <option value="quantum">Quantum walk</option>
                   <option value="bell">Bell pair · waveform and pan</option>
@@ -179,6 +180,48 @@
                 </select>
               </div>
               <p id="articulation-help" class="subtle sound-help" data-ui="articulation-help" hidden>Sustain holds notes across consecutive samples and releases them when their excitation is absent.</p>
+              <div class="waveform-blend" data-ui="ring-panel">
+                <div class="section-heading">
+                  <label for="rydberg-ring-levels">Fill levels together</label>
+                  <output data-ui="ring-levels-value" for="rydberg-ring-levels">3</output>
+                </div>
+                <input id="rydberg-ring-levels" data-ui="ring-levels" type="range" min="1" max="5" step="0.01" value="3" aria-describedby="ring-help">
+                <svg class="ring-cycle" viewBox="0 0 256 64" preserveAspectRatio="none" role="img" aria-label="One cycle of the ring’s probability density with its average removed">
+                  <path class="ring-baseline" d="M0 32H256"></path>
+                  <path data-ui="ring-trace"></path>
+                </svg>
+                <table class="ring-editor" aria-label="Momentum state preparation">
+                  <thead><tr><th scope="col">Level</th><th scope="col">Amplitude</th><th scope="col">Phase</th></tr></thead>
+                  <tbody>
+                  <tr>
+                    <th scope="row">m = 0</th>
+                    <td><div><input id="ring-amp-0" data-ui="ring-amp-0" aria-label="Amplitude for momentum level 0" type="range" min="0" max="100" step="1" value="100"><output for="ring-amp-0" data-ui="ring-amp-0-value">100%</output></div></td>
+                    <td><div><input id="ring-phase-0" data-ui="ring-phase-0" aria-label="Phase for momentum level 0" type="range" min="0" max="360" step="1" value="0"><output for="ring-phase-0" data-ui="ring-phase-0-value">0°</output></div></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">m = 1</th>
+                    <td><div><input id="ring-amp-1" data-ui="ring-amp-1" aria-label="Amplitude for momentum level 1" type="range" min="0" max="100" step="1" value="100"><output for="ring-amp-1" data-ui="ring-amp-1-value">100%</output></div></td>
+                    <td><div><input id="ring-phase-1" data-ui="ring-phase-1" aria-label="Phase for momentum level 1" type="range" min="0" max="360" step="1" value="0"><output for="ring-phase-1" data-ui="ring-phase-1-value">0°</output></div></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">m = 2</th>
+                    <td><div><input id="ring-amp-2" data-ui="ring-amp-2" aria-label="Amplitude for momentum level 2" type="range" min="0" max="100" step="1" value="100"><output for="ring-amp-2" data-ui="ring-amp-2-value">100%</output></div></td>
+                    <td><div><input id="ring-phase-2" data-ui="ring-phase-2" aria-label="Phase for momentum level 2" type="range" min="0" max="360" step="1" value="0"><output for="ring-phase-2" data-ui="ring-phase-2-value">0°</output></div></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">m = 3</th>
+                    <td><div><input id="ring-amp-3" data-ui="ring-amp-3" aria-label="Amplitude for momentum level 3" type="range" min="0" max="100" step="1" value="0"><output for="ring-amp-3" data-ui="ring-amp-3-value">0%</output></div></td>
+                    <td><div><input id="ring-phase-3" data-ui="ring-phase-3" aria-label="Phase for momentum level 3" type="range" min="0" max="360" step="1" value="0"><output for="ring-phase-3" data-ui="ring-phase-3-value">0°</output></div></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">m = 4</th>
+                    <td><div><input id="ring-amp-4" data-ui="ring-amp-4" aria-label="Amplitude for momentum level 4" type="range" min="0" max="100" step="1" value="0"><output for="ring-amp-4" data-ui="ring-amp-4-value">0%</output></div></td>
+                    <td><div><input id="ring-phase-4" data-ui="ring-phase-4" aria-label="Phase for momentum level 4" type="range" min="0" max="360" step="1" value="0"><output for="ring-phase-4" data-ui="ring-phase-4-value">0°</output></div></td>
+                  </tr>
+                  </tbody>
+                </table>
+                <p id="ring-help" class="subtle">Fill sets the amplitudes from the lowest level up. Edit any row while a note plays. Two occupied levels are enough for interference. Only phase differences affect the waveform.</p>
+              </div>
               <div class="waveform-blend" data-ui="weak-pair-panel" hidden>
                 <div class="section-heading">
                   <label for="rydberg-probe-strength">Probe strength</label>
@@ -188,7 +231,7 @@
                 <p id="weak-pair-help" class="subtle">Four times a second, a probe checks the same two driven atoms for a shared excitation. Try 10% for small nudges on a held note. At 0% only the drive moves the blend. At 100% each shot lands on sine or sawtooth.</p>
                 <p data-ui="weak-shot">Before the first probe · 50% Bell-state probability</p>
               </div>
-              <div class="waveform-blend" data-ui="waveform-control">
+              <div class="waveform-blend" data-ui="waveform-control" hidden>
                 <div class="section-heading">
                   <label for="rydberg-waveform">Waveform blend</label>
                   <span data-ui="waveform-value">Triangle</span>

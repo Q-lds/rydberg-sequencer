@@ -258,13 +258,20 @@
   const selectedRelease = () => Number(ui.release.value) / 1000;
   const selectedVolume = () => Number(ui.volume.value) / 100;
   const selectedTempo = () => Number(ui.tempo.value) / 100;
+  const momenta = [0, 1, 2, 3, 4];
+  const ringRanges = Object.fromEntries(momenta.flatMap(m => [
+    [`ring-amp-${m}`, [0, 100]], [`ring-phase-${m}`, [0, 360]],
+  ]));
+  let ringSpectrum;
+  const selectedRingSpectrum = () => ui['waveform-mode'].value === 'ring-density' ? ringSpectrum : null;
 
   const synthesisRanges = {
+    ...ringRanges,
     waveform: [0, 300], attack: [1, 250], cutoff: [0, 100], resonance: [0, 12], 'quantum-depth': [0, 4],
-    'probe-strength': [0, 100], fm: [0, 100], ring: [0, 100], reverb: [0, 100], pan: [-100, 100],
+    'probe-strength': [0, 100], 'ring-levels': [1, 5], fm: [0, 100], ring: [0, 100], reverb: [0, 100], pan: [-100, 100],
   };
   const synthesisChoices = {
-    'waveform-mode': ['manual', 'quantum', 'bell', 'weak-pair'],
+    'waveform-mode': ['ring-density', 'manual', 'quantum', 'bell', 'weak-pair'],
     'bell-preparation': ['entangled', 'dephased'],
     articulation: ['retrigger', 'sustain'],
     'quantum-source': ['off', 'population', 'activity'],
@@ -275,6 +282,7 @@
   });
   const outputSettings = () => ({
     waveform: manualWaveform, volume: selectedVolume(), cutoff: Number(ui.cutoff.value), resonance: Number(ui.resonance.value),
+    ringSpectrum: selectedRingSpectrum(),
     quantumSource: isPhotonic() ? 'off' : ui['quantum-source'].value, quantumDepth: Number(ui['quantum-depth'].value),
     reverb: Number(ui.reverb.value) / 100, pan: run?.bellPan ?? Number(ui.pan.value) / 100,
   });
@@ -292,16 +300,43 @@
     ui.waveform.setAttribute('aria-valuetext', label);
   }
 
+  function fillRingAmplitudes(levels) {
+    for (const m of momenta) ui[`ring-amp-${m}`].value = Math.round(100 * clamp(levels - m, 0, 1));
+  }
+
+  function reflectRingState() {
+    const amplitudes = momenta.map(m => Number(ui[`ring-amp-${m}`].value) / 100);
+    const phases = momenta.map(m => Number(ui[`ring-phase-${m}`].value));
+    for (const m of momenta) {
+      for (const [key, unit] of [[`ring-amp-${m}`, '%'], [`ring-phase-${m}`, '°']]) {
+        const label = ui[key].value + unit;
+        ui[`${key}-value`].textContent = label;
+        ui[key].setAttribute('aria-valuetext', label);
+      }
+    }
+    const levels = amplitudes.reduce((sum, a) => sum + a, 0);
+    const filled = levels >= 1 && amplitudes.every((a, m) => Math.abs(a - clamp(levels - m, 0, 1)) < 1e-8);
+    if (filled) ui['ring-levels'].value = Number(levels.toFixed(2));
+    ui['ring-levels-value'].textContent = filled ? ui['ring-levels'].value : 'Custom';
+    ui['ring-levels'].setAttribute('aria-valuetext', filled ? `${ui['ring-levels'].value} levels` : 'Custom amplitudes');
+    ringSpectrum = synthesis.ringSpectrum(amplitudes, phases);
+    const cycle = synthesis.ringCycle(ringSpectrum, 256);
+    ui['ring-trace'].setAttribute('d', cycle.map((sample, i) => `${i ? 'L' : 'M'}${i} ${(32 - 29 * sample).toFixed(2)}`).join(' '));
+  }
+
   function configureWaveform(take, start) {
     const mode = ui['waveform-mode'].value;
     const walk = mode === 'quantum';
     const weak = mode === 'weak-pair';
+    const ring = selectedRingSpectrum();
     const startingBlend = weak ? 150 : manualWaveform;
     const bell = mode === 'bell' ? synthesis.createBellModulator(ui['bell-preparation'].value) : null;
     ui['weak-pair-panel'].hidden = !weak;
     if (weak) ui['weak-shot'].textContent = 'Before the first probe · 50% Bell-state probability';
     ui['bell-panel'].hidden = !bell;
-    ui['waveform-control'].hidden = ui['pan-control'].hidden = Boolean(bell);
+    ui['pan-control'].hidden = Boolean(bell);
+    ui['waveform-control'].hidden = Boolean(bell || ring);
+    ui['ring-panel'].hidden = !ring;
     if (bell) {
       ui['bell-outcome'].textContent = 'Press Play to measure a pair.';
       ui['bell-sample'].textContent = '0 pairs · Sample S —';
@@ -325,7 +360,7 @@
       } else {
         take.bellPan = null;
         take.effects.update(outputSettings());
-        take.effects.waveformMix.set(startingBlend);
+        take.effects.waveformMix.set(startingBlend, ring);
       }
     }
     ui.waveform.disabled = weak || Boolean(walk && take?.effects);
@@ -889,10 +924,14 @@
       if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 500);
       if (Number.isFinite(saved?.volume)) ui.volume.value = clamp(saved.volume, 0, 100);
       if (Number.isFinite(saved?.tempo)) ui.tempo.value = clamp(saved.tempo, 50, 200);
+      const savedFill = saved?.synthesis?.['ring-levels'];
+      if (Number.isFinite(savedFill)) fillRingAmplitudes(clamp(savedFill, 1, 5));
       for (const [name, [min, max]] of Object.entries(synthesisRanges)) {
         const value = saved?.synthesis?.[name];
         if (Number.isFinite(value)) ui[name].value = clamp(value, min, max);
       }
+      // Before the ring voice existed, saved sessions without a mode used Manual.
+      if (saved && !saved.synthesis?.['waveform-mode']) ui['waveform-mode'].value = 'manual';
       for (const [name, choices] of Object.entries(synthesisChoices)) {
         const value = saved?.synthesis?.[name];
         if (choices.includes(value)) ui[name].value = value;
@@ -916,6 +955,7 @@
       // The sequencer is also usable in browsers with storage disabled.
     }
     if (isControlled()) ui.autonomous.checked = true;
+    reflectRingState();
     configureWaveform();
     reflectEvolution();
     reflectPlayback();
@@ -1189,6 +1229,7 @@
   }
 
   function schedule(take) {
+    take.effects.waveformMix.flush();
     if (take.weakPair) advanceWeakPair(take);
     if (take.bell) advanceBellPair(take);
     if (take.waveformWalk) {
@@ -1559,6 +1600,11 @@
         manualWaveform = Number(ui.waveform.value);
         run?.effects?.waveformMix.set(manualWaveform);
         showWaveform(manualWaveform);
+      }
+      if (name === 'ring-levels' || Object.hasOwn(ringRanges, name)) {
+        if (name === 'ring-levels') fillRingAmplitudes(Number(ui[name].value));
+        reflectRingState();
+        if (selectedRingSpectrum()) run?.effects?.waveformMix.set(manualWaveform, ringSpectrum);
       }
       if (name === 'probe-strength' && run?.weakPair) {
         advanceWeakPair(run);
