@@ -1,7 +1,7 @@
 (() => {
   const midiLimits = Object.freeze({
     bytes: 16 * 1024 * 1024, tracks: 128, events: 100000, notes: 40000,
-    samePitch: 32, voicesPerSlot: 96, scheduledVoices: 192,
+    samePitch: 32, voicesPerSlot: 96, minTempo: 10000, beats: 100000, seconds: 24 * 60 * 60,
   });
 
   function parseMidi(buffer) {
@@ -39,6 +39,7 @@
       seenTracks++;
       let name = '';
       let tick = 0;
+      let endTick;
       let running = 0;
       const notes = [];
       const held = new Map();
@@ -71,7 +72,7 @@
       while (cursor < end) {
         if (++events > midiLimits.events) throw limit('event');
         tick += variable();
-        if (!Number.isSafeInteger(tick)) throw invalid();
+        if (tick > division * midiLimits.beats) throw limit('timeline');
         let status = bytes[cursor];
         if (status < 128) {
           if (!running) throw invalid();
@@ -85,10 +86,15 @@
           const meta = status === 255 ? byte() : -1;
           const length = variable();
           if (cursor + length > end) throw invalid();
-          if (meta === 0x2f) break;
+          if (meta === 0x2f) {
+            if (length !== 0) throw invalid();
+            endTick = tick;
+            break;
+          }
           if (meta === 3 && !name) name = textDecoder.decode(bytes.subarray(cursor, cursor + Math.min(length, 160))).replace(/[\u0000-\u001f\u007f]/g, '').trim();
           if (meta === 0x51 && length === 3) {
             const tempo = (bytes[cursor] << 16) + (bytes[cursor + 1] << 8) + bytes[cursor + 2];
+            if (tempo > 0 && tempo < midiLimits.minTempo) throw limit('tempo');
             if (tempo > 0) tempos.push({ tick, tempo });
           }
           cursor += length;
@@ -126,9 +132,12 @@
       for (const queue of sustained) closeNotes(queue, tick);
       if (!notes.length) continue;
       notes.sort((left, right) => left.start - right.start || left.pitch - right.pitch);
-      tracks.push({ name: name || `Track ${seenTracks}`, notes, end: notes.reduce((last, note) => Math.max(last, note.end), 0) });
+      tracks.push({ name: name || `Track ${seenTracks}`, notes,
+        end: endTick ?? notes.reduce((last, note) => Math.max(last, note.end), 0) });
     }
     if (!tracks.length) throw new Error('This file has no playable melodic MIDI notes.');
+    const clock = tempoClock(tempos, division);
+    if (tracks.some(track => clock(track.end) > midiLimits.seconds)) throw limit('duration');
     return { tracks, tempos, division };
   }
 

@@ -2,9 +2,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const files = ['index.html', 'style.css', 'physics.js', 'experiments.js', 'autonomous.js', 'autonomous-worker.js',
-  'midi.js', 'midi-examples.js', 'quantum-view.js', 'photonic.js', 'synthesis.js', 'parameter-help.js', 'app.js', 'reference.js', 'LICENSE'];
+  'midi.js', 'midi-worker.js', 'midi-examples.js', 'quantum-view.js', 'photonic.js', 'synthesis.js',
+  'audio-export.js', 'parameter-help.js', 'app.js', 'reference.js', 'LICENSE'];
 const manifest = '.rydberg-build.json';
 const defaultOutput = path.join(root, '_site');
+const contentPolicy = "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
+  + "img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 function inside(parent, child) {
   const relative = path.relative(parent, child);
   return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
@@ -80,7 +83,11 @@ function buildSite(destination = defaultOutput) {
   // hard link that happens to share a generated path.
   for (const file of output) fs.unlinkSync(path.join(destination, file));
   for (const file of [...files, ...midi]) {
-    fs.copyFileSync(path.join(root, file), path.join(destination, file), fs.constants.COPYFILE_EXCL);
+    if (file === 'index.html') {
+      const html = fs.readFileSync(path.join(root, file), 'utf8').replace('<meta charset="utf-8">',
+        `<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="${contentPolicy}">`);
+      fs.writeFileSync(path.join(destination, file), html, { flag: 'wx' });
+    } else fs.copyFileSync(path.join(root, file), path.join(destination, file), fs.constants.COPYFILE_EXCL);
   }
   fs.writeFileSync(path.join(destination, '.nojekyll'), '', { flag: 'wx' });
   fs.writeFileSync(path.join(destination, manifest), JSON.stringify(expected) + '\n', { flag: 'wx' });

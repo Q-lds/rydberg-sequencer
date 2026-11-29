@@ -304,8 +304,7 @@ phase. With carry enabled, the next pass starts from that same measured state:
 \]
 
 Each pass restarts the phrase's drive/flip timing, with fresh probe outcomes.
-During the fixed ending-readout interval (one source beat, clamped to 0.24–0.9
-source seconds and scaled by playback rate),
+During the fixed ending-readout interval (one source beat, scaled by playback rate),
 the quantum state is held unchanged (`H=0`); evolution resumes on the next pass.
 Thus the chain is coherent through this hold at zero probe strength, rather than
 driven throughout wall-clock time. Musical Gate and Release controls change only

@@ -41,6 +41,8 @@ class Element {
     if (index >= 0) this.parentElement.children.splice(index, 1);
   }
   focus() {}
+  getBoundingClientRect() { return { width: 100, height: 100 }; }
+  setPointerCapture() {}
 }
 
 function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '../..'), worker } = {}) {
@@ -155,7 +157,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
       };
       oscillator.stop = time => {
         oscillator.stopTime = time;
-        if (voice) voice.end = time;
+        if (voice?.oscillator === oscillator) voice.end = time;
       };
       return oscillator;
     }
@@ -164,7 +166,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     document: { getElementById: id => ids[id], createElement: tag => new Element(tag) },
     Option: function Option(label, value) { const option = new Element('option'); option.textContent = label; option.value = value; return option; },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
-    TextDecoder, TextEncoder, AudioContext, crypto: require('node:crypto').webcrypto,
+    TextDecoder, TextEncoder, AbortController, AudioContext, crypto: require('node:crypto').webcrypto,
     Math: Object.assign(Object.create(Math), { random }),
     Worker: worker, location: { protocol: worker ? 'https:' : 'file:', hash: '' }, setTimeout,
     history: { pushState(_state, _title, hash) { sandbox.location.hash = hash; } },
@@ -184,6 +186,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   vm.runInContext(fs.readFileSync(path.join(root, 'quantum-view.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'photonic.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'synthesis.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'audio-export.js'), 'utf8'), context);
   const builds = [];
   const readouts = [];
   const trajectories = [];

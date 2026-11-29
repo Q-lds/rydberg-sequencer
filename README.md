@@ -7,6 +7,13 @@ trajectories, or generate a phrase with photons.
 Start with [the short guide](docs/how-it-works.md) for an overview of the two
 playback modes, the clock, and all four presets.
 
+Choose a duration beside **Export WAV** to render a new take locally from the
+current instrument, tempo, and sound settings. The export repeats phrases as
+needed to fill the selected duration. Stereo 44.1 kHz, 16-bit WAV uses about
+**10.6 MB** for 1 minute, **52.9 MB** for 5 minutes, or **105.8 MB** for 10 minutes.
+Export offers a one-minute limit on devices that report limited memory or a
+touch-only primary input. Use **Cancel export** to interrupt rendering or encoding.
+
 To hear the Hamiltonian on its own, enable **Evolution → Autonomous playback**
 and press **Play**. Every sample draws one joint configuration from the Born
 distribution. Every excited atom plays its assigned pitch, and the all-off
@@ -93,7 +100,9 @@ OSC 2 and white noise. All three feed each note’s filter and amplitude envelop
 OSC 2 and noise start at zero. The level, tuning and waveform controls work on held notes.
 
 In **Particle on a ring** mode, each note plays the probability density at a fixed point on a simulated free
-quantum ring. The note pitch sets the rate of one complete recurrence.
+quantum ring. **Match note pitch** scales the energy gaps so the density's
+shortest period matches the note frequency. **Use energy gaps directly** uses
+the note as the unit of frequency and preserves the literal time scale.
 Move **Amplitude** and **Phase** for any of the five momentum levels while a
 note is sounding. Amplitude is a relative weight from 0–100%. Phase runs from
 0–360°. Each edit updates the one-cycle trace and crossfades the sounding
@@ -175,13 +184,16 @@ at 0.1–20 Hz. Its three independent depth controls add tremolo to amplitude,
 vibrato to both oscillators in cents, and a sweep to filter frequency in octaves.
 More than one destination can use the same LFO at once.
 
-In Autonomous Rydberg playback,
-**Sustain** holds a pitch through consecutive draws, across cycle boundaries
-and tempo changes. A missing pitch starts its release. If it returns during
-that fade, the attack resumes from the current level.
+In Autonomous Rydberg playback, **Sustain** holds a pitch through consecutive
+draws, across cycle boundaries and tempo changes. In MIDI playback it ties
+successive selected slices of the same source note and preserves new onsets.
+A missing pitch starts its release. If it returns during that fade, the attack
+resumes from the current level.
 
 **Quantum modulation** uses the probabilities at each Rydberg readout.
-Let `q` be the mean excitation or the probability of sound, `1 − P(rest)`.
+Let `q` be the mean excitation or the register activity, `1 − P(register rest)`.
+Both come from the state before any probe. Register activity measures whether
+any musical atom is excited in the sample, independent of the MIDI notes at that step.
 At a depth of `d` octaves, the filter moves to `cutoff × 2^(−d(1 − q))`,
 limited to the filter range. The cutoff moves smoothly between readouts.
 
@@ -213,9 +225,10 @@ to download the selected file. Each 16-beat clip has two phrases. See the
 
 MIDI imports are limited to 16 MB, 128 tracks, 100,000 events, and 40,000
 melodic note starts. A channel can hold up to 32 unreleased notes of the same
-pitch. Dense MIDI phrases keep up to 96 note slices per half-beat, and MIDI
-playback keeps up to 192 scheduled or sounding voices at a time. The app
-reports rejected imports and omitted notes.
+pitch. Imports also have decoded timeline and tempo limits. Dense MIDI phrases
+keep up to 96 note slices per half-beat. End of Track preserves written duration,
+including trailing rests. Playback and export budget up to 96 simultaneous voices and fade
+older release tails first. The app reports rejected imports and omitted notes.
 
 The **Live quantum state** inspector follows the audio clock at each readout.
 Gold outlines show single-note probabilities before measurement and cyan fills

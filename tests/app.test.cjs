@@ -4,6 +4,21 @@ const { loadApp } = require('./helpers/app-harness.cjs');
 const { gridPoints, blockade } = require('../physics.js');
 const { referenceSystem } = require('./helpers/reference.cjs');
 
+test('dragging an interacting layout redraws its geometry and rebuilds physics on release', async () => {
+  const app = loadApp({ evolution: 'long-range' });
+  const [atom] = app.ui.board.children;
+  const builds = app.builds.length;
+  await atom.fire('pointerdown', { button: 0, pointerId: 4, clientX: 0, clientY: 0 });
+  await atom.fire('pointermove', { pointerId: 4, clientX: -3, clientY: 0 });
+  await atom.fire('pointermove', { pointerId: 4, clientX: -6, clientY: 0 });
+  app.tick(.01);
+  assert.equal(atom.style.left, '20%');
+  assert.equal(app.builds.length, builds);
+  await atom.fire('pointerup', { pointerId: 4 });
+  assert.equal(app.builds.length, builds + 1);
+  assert.equal(app.builds.at(-1).positions[0].x, 20);
+});
+
 test('the selector offers seven models and still changes the existing ending calculations', async () => {
   const app = loadApp({ measurementMode: 'fresh' });
   assert.deepEqual(app.ui.evolution.children.map(option => option.value),

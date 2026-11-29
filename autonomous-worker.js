@@ -8,9 +8,9 @@ globalThis.onmessage = ({ data }) => {
       components = globalThis.RydbergPhysics.buildPhysics(blocked, evolution, options);
     } else {
       const result = globalThis.RydbergAutonomous.computeCycle(components, data.request);
-      postMessage({ result });
+      postMessage({ id: data.id, result });
     }
   } catch (error) {
-    postMessage({ error: error.message });
+    postMessage({ id: data.id, error: error.message });
   }
 };

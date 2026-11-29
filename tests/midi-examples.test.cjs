@@ -104,7 +104,7 @@ test('tempo changes control the real phrase duration, including the ending beat'
       return Math.round(60000000 / change.bpm) / 1000000;
     };
     const duration = Array.from({ length: 8 }, (_, i) => secondsPerBeat(from + i)).reduce((a, b) => a + b, 0);
-    const ending = Math.max(0.24, Math.min(0.9, secondsPerBeat(from + 8)));
+    const ending = secondsPerBeat(from + 8);
     await app.ui.play.fire('click');
     app.tick(0.12 + duration + ending - 0.01);
     assert.equal(app.ui.play.textContent, 'Stop');

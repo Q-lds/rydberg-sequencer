@@ -19,8 +19,11 @@ test('the Pages bundle has all runtime assets, original MIDI bytes, and valid re
   const html = fs.readFileSync(path.join(destination, 'index.html'), 'utf8');
   const base = new URL('https://example.github.io/rydberg-sequencer/');
   const assets = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map(match => match[1]);
-  assert.equal(assets.length, 12);
+  assert.equal(assets.length, 13);
   assert.ok(assets.includes('reference.js'));
+  assert.ok(assets.includes('audio-export.js'));
+  assert.match(html, /Content-Security-Policy" content="[^"]*script-src 'self'; worker-src 'self'/);
+  assert.ok(fs.statSync(path.join(destination, 'midi-worker.js')).isFile());
   for (const asset of assets) {
     const url = new URL(asset, base);
     assert.ok(url.pathname.startsWith(base.pathname), `${asset} must work under a repository subpath`);

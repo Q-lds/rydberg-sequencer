@@ -208,7 +208,7 @@
       return state;
     }
     const populations = state => state.map(amplitude => amplitude ** 2);
-    return { states, probabilities, advance, initial, populations, reversible: true };
+    return { states, indexOf: mask => indexes.get(mask), probabilities, advance, initial, populations, reversible: true };
   }
 
   function buildComplexModel(states, indexes, flips, scale, detunings, pairs, weights = null) {
@@ -231,14 +231,17 @@
     // with sparse Taylor steps, keeping each step's row-norm bound <= 2.
     // Only the off-diagonal drive is multiplied by driveSign; diagonal energies stay on.
     function advance(state, duration, driveSign = 1) {
+      if (weights && driveSign !== 1) throw new RangeError('Controller evolution requires its fixed drive sign.');
       if (duration === 0) return state;
       const steps = Math.max(1, Math.ceil(Math.abs(duration) * bound / 2));
       const step = duration / steps;
       const drive = driveSign * scale;
-      let result = { re: state.re.slice(), im: state.im.slice() };
+      const result = { re: state.re.slice(), im: state.im.slice() };
+      let term = { re: new Float64Array(size), im: new Float64Array(size) };
+      let next = { re: new Float64Array(size), im: new Float64Array(size) };
       for (let part = 0; part < steps; part++) {
-        let term = { re: result.re.slice(), im: result.im.slice() };
-        let next = { re: new Float64Array(size), im: new Float64Array(size) };
+        term.re.set(result.re);
+        term.im.set(result.im);
         for (let order = 1; order <= 40; order++) {
           const factor = step / order;
           let largest = 0;
@@ -281,7 +284,7 @@
         return populations(advance(before, time - flipPoint, -1));
       });
     }
-    return { states, probabilities, advance, initial, populations, echo, reversible: false };
+    return { states, indexOf: mask => indexes.get(mask), probabilities, advance, initial, populations, echo, reversible: false };
   }
 
   function buildPhysics(blocked, evolution = 'resonant',
@@ -514,7 +517,7 @@
       summary.weights = Object.fromEntries(masks.map(mask => [mask, summary._factors
         ? summary._factors.reduce((joint, { sites, model, probabilities }) => {
           const local = sites.reduce((bits, site, i) => bits | ((mask & (1 << site)) ? 1 << i : 0), 0);
-          return joint * (probabilities[model.states.indexOf(local)] || 0);
+          return joint * (probabilities[model.indexOf(local)] || 0);
         }, 1) : (summary.configurations.find(item => item.mask === mask)?.probability || 0)]));
       // Keep only bounded display summaries, not the full probability vectors.
       delete summary._factors;
@@ -549,7 +552,7 @@
       } else state = model.advance(model.advance(model.initial(), flipPoint), time - flipPoint, -1);
       const probabilities = model.populations(state);
       appendSummary(frame.before, sites, model, state, probabilities);
-      frame.sampleProbability *= probabilities[model.states.indexOf(mask)];
+      frame.sampleProbability *= probabilities[model.indexOf(mask)];
       frame.mask |= boardMask(sites, mask);
     }
     frame.after = basisSummary(frame.mask, count, silentMask(components));
@@ -618,7 +621,7 @@
         masks[index] |= boardMask(sites, mask);
         if (frames) {
           if (index !== last || !measureEnding) appendSummary(frames[index].after, sites, model, state, probabilities);
-          frames[index].sampleProbability *= probabilities[model.states.indexOf(mask)];
+          frames[index].sampleProbability *= probabilities[model.indexOf(mask)];
         }
         if (index === last) rest *= restPopulation(model, probabilities);
       }

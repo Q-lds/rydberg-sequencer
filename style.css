@@ -137,6 +137,8 @@ p { line-height: 1.45; }
 .atom[aria-pressed="true"] { z-index: 2; outline: 2px solid var(--accent); outline-offset: 2px; }
 .atom.sounding { background: #276e71; border-color: var(--cyan); box-shadow: 0 0 15px #75e0d966; }
 .atom-controls, .transport, .file-fields { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+.audio-export { border-top: 1px solid var(--line); padding-top: .6rem; }
+.audio-export .subtle:not(:empty) { margin-top: .3rem; }
 .atom-controls > .parameter-name, .library-panel > .parameter-name { font-size: .875rem; }
 .atom-controls select { flex: 0 1 8rem; }
 .file-fields:has(> :not([hidden])) { padding-top: .2rem; }

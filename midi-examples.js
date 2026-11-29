@@ -11,7 +11,7 @@
       tempos: [{ beat: 0, bpm }, ...changes], fileName: `${id}.mid` });
   }
 
-  clip('neon-staircase', 'Neon Staircase', 'Minor ninth arpeggios + offbeat bass', 118, 16,
+  clip('neon-staircase', 'Neon Staircase', 'Cm9 to A♭maj9 arpeggios + offbeat bass', 118, 16,
     'Try Alternating detuning with a 35% flip. Move the high notes apart to open up the arpeggio.', add => {
       const patterns = [[60, 67, 70, 74, 67, 63, 70, 67], [56, 63, 67, 70, 63, 60, 67, 63]];
       for (let step = 0; step < 32; step++) {
@@ -56,8 +56,8 @@
       [0, 4, 8, 12].forEach(beat => add(beat, 4, beat % 8 ? 43 : 36, 71, 2));
     });
 
-  clip('tidal-bloom', 'Tidal Bloom', 'Suspended chords breathe through a changing tempo', 64, 16,
-    'Try a 50% resonant echo, then enable Dephase at flip. Phrase 2 carries the slow return to 64 BPM.', add => {
+  clip('tidal-bloom', 'Tidal Bloom', 'Add-nine and suspended voicings with stepped tempo changes', 64, 16,
+    'Try a 50% resonant echo, then enable Dephase at flip. Phrase 2 drops from 80 to 64 BPM.', add => {
       const chords = [[45, 52, 59, 60, 64], [48, 55, 62, 64, 67], [41, 48, 55, 57, 60], [45, 52, 59, 62, 64]];
       chords.forEach((chord, i) => chord.forEach((pitch, voice) =>
         add(i * 4 + voice * 0.125, 4 - voice * 0.125, pitch, 62 + voice * 6, voice === 0 ? 1 : 0)));

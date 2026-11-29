@@ -3,9 +3,10 @@
   const cutoffMax = 18000;
   const antiClick = .005;
   const smoothing = .015;
+  const voiceLimit = 96;
   const waveforms = ['sine', 'triangle', 'square', 'sawtooth'];
   const blendWeight = (position, site) => Math.max(0, 1 - Math.abs(position / 100 - site));
-  function ringSpectrum(amplitudes, phases) {
+  function ringSpectrum(amplitudes, phases, tuning = 'pitched') {
     const norm = amplitudes.reduce((sum, a) => sum + a * a, 0);
     const total = amplitudes.reduce((sum, a) => sum + a, 0);
     // Normalize the state and bound the centered density by its fully
@@ -25,7 +26,21 @@
         }
       }
     }
-    return { real, imag };
+    if (tuning === 'literal') return { real, imag };
+    let divisor = 0;
+    let last = 0;
+    for (let h = 1; h < size; h++) {
+      if (!real[h] && !imag[h]) continue;
+      last = h;
+      let remainder = h;
+      while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+    }
+    if (divisor <= 1) return { real, imag };
+    const length = last / divisor + 1;
+    return {
+      real: Float32Array.from({ length }, (_, i) => real[i * divisor]),
+      imag: Float32Array.from({ length }, (_, i) => imag[i * divisor]),
+    };
   }
 
   function ringCycle({ real, imag }, samples) {
@@ -111,6 +126,15 @@
       });
     }
 
+    function connectLayers(voice) {
+      const count = ringWaves ? 2 : waveforms.length;
+      const previous = voice.gains.length;
+      for (let i = count; i < previous; i++) sources[i].disconnect(voice.gains[i].gain);
+      voice.resize(count);
+      setShapes(voice.carriers);
+      for (let i = previous; i < count; i++) sources[i].connect(voice.gains[i].gain);
+    }
+
     // Only replace the table of a silent, phase-locked oscillator. The audio
     // clock finishes the fade even when the playback scheduler wakes late.
     function flush() {
@@ -119,7 +143,7 @@
       const next = 1 - activeBank;
       ringWaves[next] = makeWave(pending);
       pending = null;
-      for (const carriers of voices) carriers[next].setPeriodicWave(ringWaves[next]);
+      for (const { carriers } of voices) carriers[next].setPeriodicWave(ringWaves[next]);
       fadeEnd = now + smoothing;
       for (const i of [activeBank, next]) {
         const gain = sources[i].offset;
@@ -132,15 +156,14 @@
     let stopped = false;
     return {
       flush,
-      set(position, nextSpectrum = null) {
-        const now = audio.currentTime;
+      set(position, nextSpectrum = null, now = audio.currentTime) {
         if (Boolean(nextSpectrum) !== Boolean(ringWaves)) {
           pending = null;
           activeBank = 0;
           fadeEnd = 0;
           spectrum = nextSpectrum;
           ringWaves = spectrum ? Array(2).fill(makeWave(spectrum)) : null;
-          voices.forEach(setShapes);
+          voices.forEach(connectLayers);
           weights = ringWaves ? [1, 0, 0, 0] : blendWeights(position);
           sources.forEach(({ offset }, i) => {
             offset.cancelScheduledValues(now);
@@ -158,14 +181,13 @@
           weights = next;
         }
       },
-      connect(gains, carriers) {
-        voices.add(carriers);
-        setShapes(carriers);
-        sources.forEach((source, i) => source.connect(gains[i].gain));
+      connect(voice) {
+        voices.add(voice);
+        connectLayers(voice);
       },
-      release(gains, carriers) {
-        voices.delete(carriers);
-        if (!stopped) sources.forEach((source, i) => source.disconnect(gains[i].gain));
+      release(voice) {
+        voices.delete(voice);
+        if (!stopped) voice.gains.forEach((gain, i) => sources[i].disconnect(gain.gain));
       },
       stop() {
         stopped = true;
@@ -215,7 +237,7 @@
     return noiseBuffers.get(audio);
   }
 
-  function createOutput(audio, settings) {
+  function createOutput(audio, settings, destination = audio.destination) {
     const waveformMix = createWaveformMix(audio, settings.waveform, settings.ringSpectrum);
     const input = audio.createGain();
     const dry = audio.createGain(), wet = audio.createGain(), room = audio.createConvolver();
@@ -227,13 +249,12 @@
     headroom.gain.value = .5;
     input.connect(dry).connect(panner);
     input.connect(wet).connect(room).connect(panner);
-    panner.connect(headroom).connect(limiter).connect(volume).connect(audio.destination);
+    panner.connect(headroom).connect(limiter).connect(volume).connect(destination);
     ampLfo.connect(input.gain);
     const voices = new Set();
     let current, observable, lfo;
 
-    function update(next, summary = observable) {
-      const now = audio.currentTime;
+    function update(next, summary = observable, now = audio.currentTime) {
       const set = (param, value) => current ? param.setTargetAtTime(value, now, smoothing) : param.setValueAtTime(value, now);
       const modulation = next.quantumSource !== 'off' && next.quantumDepth > 0;
       const q = !summary?.probabilities.length ? 1 : next.quantumSource === 'population'
@@ -266,7 +287,7 @@
       const useFilter = next.filterType !== 'bypass' && (next.filterType !== 'lowpass' || next.cutoff < 100 ||
         next.resonance > 0 || modulation || next.lfoFilter > 0 || (next.filterRoute !== 'off' && next.filterAmount !== 0));
       const settings = { ...next, hz, useFilter };
-      for (const updateVoice of voices) updateVoice(settings, current);
+      for (const updateVoice of voices) updateVoice(settings, current, now);
       current = settings;
       observable = summary;
     }
@@ -276,10 +297,10 @@
       input, waveformMix, pitchLfo, cutoffLfo, update,
       attach(fn) { voices.add(fn); fn(current); },
       detach(fn) { return voices.delete(fn); },
-      observe(summary) {
+      observe(summary, now) {
         if (summary === observable) return;
         observable = summary;
-        if (current.quantumSource !== 'off' && current.quantumDepth > 0) update(current);
+        if (current.quantumSource !== 'off' && current.quantumDepth > 0) update(current, summary, now);
       },
       tail: () => room.buffer?.duration ?? 0,
       disconnect() {
@@ -300,21 +321,9 @@
     mixer.connect(vcf).connect(filtered).connect(envelope);
     mixer.connect(bypass).connect(envelope);
     effects.cutoffLfo.connect(vcf.detune);
-    const carriers = waveforms.map(() => {
-      const oscillator = audio.createOscillator();
-      oscillator.frequency.value = hz;
-      effects.pitchLfo.connect(oscillator.detune);
-      return oscillator;
-    });
-    const gains = carriers.map(carrier => {
-      const gain = audio.createGain();
-      gain.gain.value = 0;
-      carrier.connect(gain);
-      return gain;
-    });
-    effects.waveformMix.connect(gains, carriers);
-    const nodes = [...carriers, ...gains, envelope, mixer, osc1Level, vcf, filtered, bypass];
-    const sources = [...carriers];
+    const carriers = [], gains = [];
+    const nodes = [envelope, mixer, osc1Level, vcf, filtered, bypass];
+    const sources = [];
     envelope.gain.value = 0;
     envelope.connect(output);
     let partner;
@@ -326,17 +335,17 @@
       }
     }
     let destination = osc1Level;
+    let fmDepth;
     if (partner !== undefined) {
       const modulator = audio.createOscillator();
       modulator.frequency.value = frequency(partner);
       sources.push(modulator);
       nodes.push(modulator);
       if (fm) {
-        const depth = audio.createGain();
-        depth.gain.value = fm * hz / 2;
-        modulator.connect(depth);
-        carriers.forEach(carrier => depth.connect(carrier.frequency));
-        nodes.push(depth);
+        fmDepth = audio.createGain();
+        fmDepth.gain.value = fm * hz / 2;
+        modulator.connect(fmDepth);
+        nodes.push(fmDepth);
       }
       if (ring) {
         const amplitude = audio.createGain();
@@ -349,9 +358,39 @@
         nodes.push(amplitude, depth);
       }
     }
-    gains.forEach(gain => gain.connect(destination));
     let osc2, osc2Level, noiseLevel, stopAt = Infinity;
     let plans, route, amount;
+    let started = false;
+    const waveformVoice = {
+      carriers, gains,
+      resize(count) {
+        while (carriers.length > count) {
+          const carrier = carriers.pop();
+          const gain = gains.pop();
+          effects.pitchLfo.disconnect(carrier.detune);
+          fmDepth?.disconnect(carrier.frequency);
+          carrier.disconnect();
+          gain.disconnect();
+          carrier.stop(audio.currentTime);
+        }
+        while (carriers.length < count) {
+          const carrier = audio.createOscillator();
+          carrier.frequency.value = hz;
+          effects.pitchLfo.connect(carrier.detune);
+          fmDepth?.connect(carrier.frequency);
+          const gain = audio.createGain();
+          gain.gain.value = 0;
+          carrier.connect(gain).connect(destination);
+          carriers.push(carrier);
+          gains.push(gain);
+          if (started) {
+            carrier.start(Math.max(start, audio.currentTime));
+            if (Number.isFinite(stopAt)) carrier.stop(stopAt);
+          }
+        }
+      },
+    };
+    effects.waveformMix.connect(waveformVoice);
     function addLayer(source, offset) {
       const level = audio.createGain();
       level.gain.value = 0;
@@ -375,10 +414,10 @@
         automate(vcf.detune, plan.points, from, amount * 1200, replacing);
       }
     }
-    function update(next, previous) {
-      if (audio.currentTime >= stopAt) return;
-      const set = (param, value) => previous ? param.setTargetAtTime(value, audio.currentTime, smoothing)
-        : param.setValueAtTime(value, audio.currentTime);
+    function update(next, previous, now = audio.currentTime) {
+      if (now >= stopAt) return;
+      const set = (param, value) => previous ? param.setTargetAtTime(value, now, smoothing)
+        : param.setValueAtTime(value, now);
       if (next.osc1 !== previous?.osc1) set(osc1Level.gain, next.osc1);
       if (!osc2 && next.osc2 > 0) {
         osc2 = audio.createOscillator();
@@ -413,24 +452,25 @@
       if (route !== next.filterRoute || amount !== next.filterAmount) {
         route = next.filterRoute;
         amount = next.filterAmount;
-        if (plans) applySweep(audio.currentTime, true);
+        if (plans) applySweep(now, true);
       }
     }
     let released = false;
     const clean = () => {
       if (released) return;
       released = true;
-      effects.waveformMix.release(gains, carriers);
+      effects.waveformMix.release(waveformVoice);
       // The browser can deliver onended after the entire output has stopped.
       if (effects.detach(update)) {
         for (const carrier of carriers) effects.pitchLfo.disconnect(carrier.detune);
         if (osc2) effects.pitchLfo.disconnect(osc2.detune);
         effects.cutoffLfo.disconnect(vcf.detune);
       }
-      nodes.forEach(node => node.disconnect());
+      [...carriers, ...gains, ...nodes].forEach(node => node.disconnect());
     };
     carriers[0].onended = clean;
-    for (const source of sources) source.start(start);
+    for (const source of [...carriers, ...sources]) source.start(start);
+    started = true;
     effects.attach(update);
     return {
       schedule(next, from, replacing) {
@@ -438,10 +478,10 @@
         automate(envelope.gain, plans.amp.points, from, 1, replacing);
         applySweep(from, replacing);
       },
-      stop(time) { stopAt = time; sources.forEach(source => source.stop(time)); },
+      stop(time) { stopAt = time; [...carriers, ...sources].forEach(source => source.stop(time)); },
       cancel() {
         if (released) return;
-        sources.forEach(source => source.stop(audio.currentTime));
+        [...carriers, ...sources].forEach(source => source.stop(audio.currentTime));
         clean();
       },
     };
@@ -489,11 +529,55 @@
     }
   }
 
-  function trigger(audio, output, note, chord, effects) {
-    const voice = createVoice(audio, output, note.start, note, chord, effects);
-    voice.schedule(notePlans(note, peakFor(note.velocity, chord.length), note.start, note.noteOff, null, true), note.start, false);
-    voice.stop(note.end);
-    return voice.cancel;
+  function shortenTail(plans, fade, end) {
+    const amp = plans.amp;
+    return { ...plans, amp: { ...amp, end, points: [
+      ...amp.points.filter(([time]) => time < fade), [fade, levelAt(amp.points, fade)], [end, 0],
+    ] } };
+  }
+
+  function createRetrigger(audio, effects) {
+    const scheduled = new Map();
+    return {
+      queue(output, notes, chord = null) {
+        if (!notes.length) return [];
+        const now = audio.currentTime;
+        const start = Math.min(...notes.map(note => note.start));
+        for (const note of scheduled.keys()) {
+          if (note.end <= now) scheduled.delete(note);
+        }
+        let available = voiceLimit;
+        const fade = Math.max(now, start - antiClick);
+        const tails = [];
+        for (const [note, handle] of scheduled) {
+          if (note.end <= start) continue;
+          available--;
+          if (note.noteOff <= fade && start - fade >= .002) tails.push({ note, ...handle });
+        }
+        tails.sort((a, b) => a.note.noteOff - b.note.noteOff);
+        const keep = Math.min(notes.length, voiceLimit);
+        for (const { note, source, plans } of tails.slice(0, Math.max(0, keep - available))) {
+          source.schedule(shortenTail(plans, fade, start), now, true);
+          source.stop(start);
+          note.end = start;
+          available++;
+        }
+        const selected = notes.slice(0, Math.max(0, available));
+        const partners = chord ?? selected;
+        for (const note of selected) {
+          const source = createVoice(audio, output, note.start, note, partners, effects);
+          const plans = notePlans(note, peakFor(note.velocity, partners.length), note.start, note.noteOff, null, true);
+          source.schedule(plans, note.start, false);
+          source.stop(note.end);
+          scheduled.set(note, { source, plans });
+          note.cancel = () => {
+            scheduled.delete(note);
+            source.cancel();
+          };
+        }
+        return selected;
+      },
+    };
   }
 
   function extendGate(plans, until) {
@@ -518,33 +602,53 @@
     function remove(voice) {
       voice.source.cancel();
       voices.delete(voice);
-      if (latest.get(voice.pitch) === voice) latest.delete(voice.pitch);
+      if (latest.get(voice.key) === voice) latest.delete(voice.key);
     }
     return {
       queue(time, until, notes, settings) {
         const undo = [];
+        let omitted = false;
         for (const note of notes) {
-          const previous = latest.get(note.pitch);
+          const key = note.tie ?? note.pitch;
+          const start = note.start ?? time;
+          const off = note.noteOff ?? until;
+          const previous = latest.get(key);
           const peak = peakFor(note.velocity, notes.length);
-          if (previous && time < previous.plans.amp.end) {
+          if (previous && (note.tieAt ?? start) < previous.plans.amp.end) {
             const original = previous.plans;
-            const continues = time <= original.amp.at + 1e-8;
-            apply(previous, continues ? extendGate(original, until)
-              : notePlans(settings, peak, time, until, remainingPlans(original, audio.currentTime), false));
-            undo.push(() => apply(previous, original));
+            const continues = (note.tieAt ?? start) <= original.amp.at + 1e-8;
+            apply(previous, continues ? extendGate(original, off)
+              : notePlans(settings, peak, start, off, remainingPlans(original, audio.currentTime), false));
+            undo.push({ start, revert: () => apply(previous, original) });
           } else {
-            const source = createVoice(audio, output, time, { ...settings, pitch: note.pitch }, notes, effects);
-            const voice = { pitch: note.pitch, start: time, source };
-            apply(voice, notePlans(settings, peak, time, until, null, false));
-            latest.set(note.pitch, voice);
+            const overlapping = [...voices].filter(voice => voice.plans.amp.end > start);
+            if (overlapping.length >= voiceLimit) {
+              const fade = Math.max(audio.currentTime, start - antiClick);
+              const tail = start - fade >= .002 && overlapping.find(voice => voice.plans.amp.at <= fade);
+              if (!tail) {
+                omitted = true;
+                continue;
+              }
+              const original = tail.plans;
+              apply(tail, shortenTail(original, fade, start));
+              undo.push({ start, revert: () => apply(tail, original) });
+            }
+            const source = createVoice(audio, output, start, { ...settings, pitch: note.pitch }, notes, effects);
+            const voice = { key, pitch: note.pitch, start, source };
+            apply(voice, notePlans(settings, peak, start, off, null, false));
+            latest.set(key, voice);
             voices.add(voice);
-            undo.push(() => {
+            undo.push({ start, revert: () => {
               remove(voice);
-              if (voices.has(previous)) latest.set(note.pitch, previous);
-            });
+              if (voices.has(previous)) latest.set(key, previous);
+            } });
           }
         }
-        return () => undo.reverse().forEach(revert => revert());
+        return { omitted, undo(after = -Infinity) {
+          for (let i = undo.length - 1; i >= 0; i--) {
+            if (undo[i].start > after) undo[i].revert();
+          }
+        } };
       },
       retime(now, ratio) {
         for (const voice of voices) {
@@ -555,10 +659,20 @@
       sounding(now) {
         return new Set([...voices].filter(voice => voice.start <= now && now < voice.plans.amp.end).map(voice => voice.pitch));
       },
-      prune(now) { for (const voice of voices) if (voice.plans.amp.end <= now) remove(voice); },
+      end() { return Math.max(-Infinity, ...[...voices].map(voice => voice.plans.amp.end)); },
+      prune(now) {
+        let ended = -Infinity;
+        for (const voice of voices) {
+          if (voice.plans.amp.end > now) continue;
+          ended = Math.max(ended, voice.plans.amp.end);
+          remove(voice);
+        }
+        return ended;
+      },
       stop() { for (const voice of voices) remove(voice); },
     };
   }
 
-  globalThis.RydbergSynthesis = { waveforms, ringSpectrum, ringCycle, createWaveformWalk, createBellModulator, cutoffFor, createOutput, notePlan, trigger, createSustain };
+  globalThis.RydbergSynthesis = { waveforms, ringSpectrum, ringCycle, createWaveformWalk, createBellModulator,
+    cutoffFor, createOutput, notePlan, createRetrigger, createSustain };
 })();

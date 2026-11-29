@@ -12,11 +12,11 @@ directly, without a server or internet connection.
 
 | Clip | Character | Tempo | An experiment |
 | --- | --- | --- | --- |
-| [Neon Staircase](neon-staircase.mid) | Minor ninth arpeggios and offbeat bass | 118 BPM | Alternating detuning, 35% flip; separate the high atoms. |
+| [Neon Staircase](neon-staircase.mid) | Cm9 to A♭maj9 arpeggios and offbeat bass | 118 BPM | Alternating detuning, 35% flip; separate the high atoms. |
 | [Five Against Three](five-against-three.mid) | Interlocking five-pulse and three-pulse patterns | 108 BPM | Compare independent atoms with blockade and listen for missing accents. |
 | [Velvet Satellites](velvet-satellites.mid) | Extended jazz voicings with a wandering upper line | 82 BPM | Detuned blockade, 65% flip; separate bass and upper voices. |
 | [Mirror Maze](mirror-maze.mid) | Chromatic lines reflected around the same pitch center | 132 BPM | Weak measurement around 40%; rearrange shared pitches. |
-| [Tidal Bloom](tidal-bloom.mid) | Suspended chords with a gradual tempo swell and return | 64–80 BPM | Compare a coherent halfway echo with dephasing. |
+| [Tidal Bloom](tidal-bloom.mid) | Add-nine and suspended voicings with stepped tempo changes | 64–80 BPM | Compare a coherent halfway echo with dephasing. |
 
 These are newly composed examples, not transcriptions or downloaded recordings.
 The compositions are offered under CC0 1.0. The interlocking pulse patterns in
@@ -25,8 +25,8 @@ Five Against Three were inspired by the evenly distributed rhythms discussed in
 The binary layout follows the
 [MIDI Association's Standard MIDI File specification](https://midi.org/standard-midi-files-specification).
 
-The app uses its triangle-wave synth rather than General MIDI instruments, so
-the timbre will differ in an external player. Physics samples which pitches
+The app uses its own synthesizer. A General MIDI player will use its own
+instrument sounds. Physics samples which pitches
 sound at each half-beat; MIDI supplies their timing, duration, and velocity.
 
 Edit the source compositions in `midi-examples.js`, then regenerate the files:

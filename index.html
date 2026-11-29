@@ -15,6 +15,7 @@
   <script defer src="quantum-view.js"></script>
   <script defer src="photonic.js"></script>
   <script defer src="synthesis.js"></script>
+  <script defer src="audio-export.js"></script>
   <script defer src="parameter-help.js"></script>
   <script defer src="app.js"></script>
   <script defer src="reference.js"></script>
@@ -172,7 +173,7 @@
               <div class="parameter-field" data-ui="articulation-control" hidden>
                 <span class="parameter-name">
                   <label for="rydberg-articulation">Articulation</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Articulation" data-parameter-help="Retrigger starts a new note on every sample. Sustain keeps a pitch sounding through consecutive samples and releases it when it drops out.">?</button>
+                  <button class="parameter-help" type="button" aria-label="Help for Articulation" data-parameter-help="Retrigger starts a new note on every sample. Sustain holds consecutive selections of a pitch in Autonomous playback or of the same source note in MIDI playback.">?</button>
                 </span>
                 <select id="rydberg-articulation" data-ui="articulation" aria-describedby="articulation-help">
                   <option value="retrigger">Retrigger</option>
@@ -248,12 +249,17 @@
                 <input id="rydberg-noise-level" data-ui="noise-level" type="range" min="0" max="100" step="1" value="0">
               </div>
               <div class="waveform-blend" data-ui="ring-panel">
+                <label for="rydberg-ring-tuning">Ring tuning</label>
+                <select id="rydberg-ring-tuning" data-ui="ring-tuning">
+                  <option value="pitched">Match note pitch</option>
+                  <option value="literal">Use energy gaps directly</option>
+                </select>
                 <div class="section-heading">
                   <label for="rydberg-ring-levels">Fill levels together</label>
                   <output data-ui="ring-levels-value" for="rydberg-ring-levels">3</output>
                 </div>
                 <input id="rydberg-ring-levels" data-ui="ring-levels" type="range" min="1" max="5" step="0.01" value="3" aria-describedby="ring-help">
-                <svg class="ring-cycle" viewBox="0 0 256 64" preserveAspectRatio="none" role="img" aria-label="One cycle of the ring’s probability density with its average removed">
+                <svg class="ring-cycle" viewBox="0 0 256 64" preserveAspectRatio="none" role="img" aria-label="Ring probability density over one oscillator period, with its average removed">
                   <path class="ring-baseline" d="M0 32H256"></path>
                   <path data-ui="ring-trace"></path>
                 </svg>
@@ -402,12 +408,12 @@
               <div class="parameter-field" data-ui="quantum-source-control">
                 <span class="parameter-name">
                   <label for="rydberg-quantum-source">Quantum modulation</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Quantum modulation" data-parameter-help="Choose which Rydberg statistic moves the filter cutoff. Mean excitation averages across sites. Probability of sound is the chance of sampling a non-rest outcome.">?</button>
+                  <button class="parameter-help" type="button" aria-label="Help for Quantum modulation" data-parameter-help="Choose which Rydberg statistic moves the filter cutoff before any probe. Mean excitation averages across sites. Register activity is the chance that at least one musical atom is excited, regardless of the MIDI notes in this step.">?</button>
                 </span>
                 <select id="rydberg-quantum-source" data-ui="quantum-source">
                   <option value="off">Off</option>
                   <option value="population">Mean excitation</option>
-                  <option value="activity">Probability of sound</option>
+                  <option value="activity">Register activity</option>
                 </select>
               </div>
               <div data-ui="quantum-depth-control">
@@ -784,6 +790,16 @@
             <button data-ui="play" class="primary" type="button">Play phrase</button>
             <button data-ui="live" type="button">Play live</button>
             <button data-ui="flip-now" class="flip-action" type="button" disabled>Flip now</button>
+          </div>
+          <div class="audio-export">
+            <div class="transport">
+              <select data-ui="export-duration" aria-label="Export duration and file size" aria-describedby="export-help"></select>
+              <button data-ui="export-wav" type="button" aria-describedby="export-help" disabled>Export WAV</button>
+              <button data-ui="cancel-export" type="button" hidden>Cancel export</button>
+              <a data-ui="export-download" class="download-link" download hidden>Download WAV</a>
+            </div>
+            <p id="export-help" class="subtle">Export generates a new take from the current settings. <span data-ui="export-size-note"></span></p>
+            <p data-ui="export-status" class="subtle" role="status"></p>
           </div>
           <p data-ui="photonic-tempo" class="subtle" hidden>120 BPM at 1×. Looping measures a new phrase each pass.</p>
           <p data-ui="photonic-feedback-tempo" class="subtle" hidden>One shot per eighth note at 120 BPM (1×). The last chord feeds the next loop.</p>

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { loadApp } = require('./helpers/app-harness.cjs');
+const { encodeMidi } = require('../midi-examples.js');
 
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `Expected ${expected}, got ${actual}`);
 const sound = (settings = {}) => loadApp({ measurementMode: 'chain', strength: 0, evolution: 'independent', flip: 1000,
@@ -227,10 +228,63 @@ test('the ring voice and trace reproduce filled levels including older saved pre
   assert.deepEqual(voice.carriers.map(node => node.type), ['sine', 'triangle', 'square', 'sawtooth']);
   assert.equal(app.ui['ring-panel'].hidden, true);
   await app.change('waveform-mode', 'ring-density');
-  assert.ok(voice.carriers.every(node => node.type === 'custom'));
+  assert.equal(voice.carriers.filter(node => !node.disconnected).length, 2);
+  assert.ok(voice.carriers.filter(node => !node.disconnected).every(node => node.type === 'custom'));
   const restored = loadApp(app.saved());
   assert.equal(restored.ui['ring-levels'].value, '5');
   assert.equal(restored.ui['ring-panel'].hidden, false);
+});
+
+test('ring tuning preserves the period with and without a first harmonic', async () => {
+  const app = autonomous({ 'waveform-mode': 'ring-density', 'ring-amp-0': 0 });
+  const harmonics = node => Array.from(node.wave.real).flatMap((value, i) => value || node.wave.imag[i] ? [i] : []);
+  await app.ui.play.fire('click');
+  advance(app, .17);
+  const [note] = app.voices;
+  assert.equal(note.carriers.length, 2);
+  assert.deepEqual(harmonics(note.carriers[0]), [1]);
+  await app.change('ring-tuning', 'literal');
+  assert.deepEqual(harmonics(note.carriers[1]), [3]);
+  await slide(app, 'ring-amp-3', 100);
+  await app.change('ring-tuning', 'pitched');
+  advance(app, .21);
+  assert.deepEqual(harmonics(note.carriers[0]), [3, 5, 8]);
+  assert.equal(loadApp(app.saved()).ui['ring-tuning'].value, 'pitched');
+});
+
+test('MIDI sustain ties repeated selections of a source note while preserving a repeated onset', async () => {
+  const app = sound({ synthesis: { articulation: 'sustain' }, release: 150 });
+  const bytes = encodeMidi({ title: 'Held and repeated', beats: 8, tempos: [{ beat: 0, bpm: 120 }],
+    notes: [
+      { pitch: 60, start: 0, end: 2880, channel: 0, velocity: 100 },
+      { pitch: 60, start: 2880, end: 3840, channel: 0, velocity: 85 },
+    ] });
+  app.ui.file.files = [{ name: 'held.mid', size: bytes.length, arrayBuffer: async () => bytes.buffer }];
+  await app.ui.file.fire('change');
+  await app.ui.play.fire('click');
+  advance(app, 3.2);
+  const [held, repeated] = app.voices.filter(voice => voice.start < 3.2);
+  close(held.start, 2.12);
+  close(repeated.start, 3.12);
+  advance(app, 4);
+  assert.equal(app.voices.length, 2);
+  advance(app, 5);
+  assert.equal(app.ui.play.textContent, 'Play phrase');
+});
+
+test('dense autonomous retriggering preserves new attacks within the shared release budget', async () => {
+  const app = sound({ autonomous: true, autonomousPitches: Array.from({ length: 24 }, (_, i) => 48 + i),
+    initialConfiguration: '1'.repeat(24), omegaT: 1, tempo: 200, gate: 200, release: 3000 });
+  await app.ui.play.fire('click');
+  let peak = 0;
+  for (let i = 0; i < 350; i++) {
+    app.tick(.01);
+    const sounding = app.voices.filter(voice => voice.start <= app.now() && app.now() < voice.end);
+    peak = Math.max(peak, sounding.length);
+  }
+  assert.equal(peak, 96);
+  assert.ok(app.voices.filter(voice => voice.start >= 2).length > 96, 'new attacks continue while older tails fade');
+  assert.ok(app.voices.some(voice => voice.end - voice.start < 1), 'the renderer fades early release tails');
 });
 
 test('live ring edits reach the same sustained note and preserve independent amplitudes and phases', async () => {
