@@ -101,7 +101,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
         this.connections = destination ? this.connections.filter(target => target !== destination) : [];
         this.disconnected = !this.connections.length;
       },
-      frequency: parameter(), gain: parameter(), Q: parameter(), pan: parameter(),
+      frequency: parameter(), detune: parameter(), gain: parameter(), Q: parameter(), pan: parameter(),
     };
     audioNodes.push(result);
     return result;
@@ -118,6 +118,12 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
       return source;
     }
     createBiquadFilter() { return node('filter'); }
+    createBufferSource() {
+      const source = node('buffer-source');
+      source.start = (time, offset) => { source.startTime = time; source.offset = offset; };
+      source.stop = time => { source.stopTime = time; };
+      return source;
+    }
     createConvolver() { return node('convolver'); }
     createStereoPanner() { return node('panner'); }
     createWaveShaper() { return node('waveshaper'); }
@@ -132,13 +138,19 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
       let voice;
       oscillator.start = time => {
         oscillator.startTime = time;
-        if (oscillator.connections.some(destination => destination.connections.some(item => item.kind === 'param'))) return;
-        const first = oscillator.connections[0].connections[0];
-        const envelope = audioNodes.some(other => other.connections.includes(first.gain)) ? first.connections[0] : first;
+        // Follow audio edges to this note's VCF. Modulators end at AudioParams.
+        const reachable = new Set(oscillator.connections);
+        let filter;
+        for (const next of reachable) {
+          if (next.kind === 'filter') { filter = next; break; }
+          for (const dest of next.connections ?? []) reachable.add(dest);
+        }
+        if (!filter) return;
+        const envelope = filter.connections[0].connections[0];
         voice = voices.find(event => event.envelope === envelope);
         if (voice) { voice.carriers.push(oscillator); return; }
         voice = { start: time, pitch: Math.round(69 + 12 * Math.log2(oscillator.frequency.value / 440)),
-          envelope, bus: envelope.connections[0], oscillator, carriers: [oscillator] };
+          envelope, filter, bus: envelope.connections[0], oscillator, carriers: [oscillator] };
         voices.push(voice);
       };
       oscillator.stop = time => {

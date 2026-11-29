@@ -113,32 +113,12 @@
             <div>
               <div class="section-heading">
                 <span class="parameter-name">
-                  <label for="rydberg-attack">Attack</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Attack" data-parameter-help="Sets how long a note takes to reach full volume. Short attacks sound sharp. Long attacks fade in.">?</button>
-                </span>
-                <output data-ui="attack-value" for="rydberg-attack">10 ms</output>
-              </div>
-              <input id="rydberg-attack" data-ui="attack" type="range" min="1" max="250" step="1" value="10" aria-describedby="music-help">
-            </div>
-            <div>
-              <div class="section-heading">
-                <span class="parameter-name">
                   <label for="rydberg-gate">Gate</label>
                   <button class="parameter-help" type="button" aria-label="Help for Gate" data-parameter-help="Sets how long a retriggered note is held before release. Below 100% shortens notes, and above 100% lets them overlap.">?</button>
                 </span>
                 <output data-ui="gate-value" for="rydberg-gate">100%</output>
               </div>
               <input id="rydberg-gate" data-ui="gate" type="range" min="10" max="200" step="5" value="100" aria-describedby="music-help">
-            </div>
-            <div>
-              <div class="section-heading">
-                <span class="parameter-name">
-                  <label for="rydberg-release">Release</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Release" data-parameter-help="Sets how long a note takes to fade after it ends. Longer releases leave a tail that can overlap the next note.">?</button>
-                </span>
-                <output data-ui="release-value" for="rydberg-release">0 ms</output>
-              </div>
-              <input id="rydberg-release" data-ui="release" type="range" min="0" max="500" step="10" value="0" aria-describedby="music-help">
             </div>
             <div>
               <div class="section-heading">
@@ -152,22 +132,42 @@
             </div>
           </div>
           <p id="tempo-help" class="subtle">0.5× is half speed. 2× is double. You can change tempo while playing.</p>
-          <p id="music-help" class="subtle">Attack sets the fade in. Gate sets note length and release adds a fading tail.</p>
           <details class="sound-details" open>
-            <summary>Voice and filter</summary>
+            <summary>Amplitude envelope (VCA)</summary>
             <div class="music-sliders">
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-attack">Attack</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Attack" data-parameter-help="Sets how long a note takes to reach full volume. Short attacks sound sharp. Long attacks fade in.">?</button>
+                  </span>
+                  <output data-ui="attack-value" for="rydberg-attack">10 ms</output>
+                </div>
+                <input id="rydberg-attack" data-ui="attack" type="range" min="1" max="2000" step="1" value="10" aria-describedby="music-help">
+              </div>
               <div class="parameter-field">
-                <span class="parameter-name">
-                  <label for="rydberg-waveform-mode">Waveform control</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Particle on a ring plays the changing probability density of a simulated particle. Manual blends adjacent waveforms. Quantum walk moves that blend. Bell pair chooses waveform and pan together. Weak measurement moves the blend by probing a driven pair.">?</button>
-                </span>
-                <select id="rydberg-waveform-mode" data-ui="waveform-mode">
-                  <option value="ring-density">Particle on a ring</option>
-                  <option value="manual">Manual</option>
-                  <option value="quantum">Quantum walk</option>
-                  <option value="bell">Bell pair · waveform and pan</option>
-                  <option value="weak-pair">Weak measurement · waveform blend</option>
-                </select>
+                <div class="section-heading">
+                  <label for="rydberg-decay">Decay</label>
+                  <output data-ui="decay-value" for="rydberg-decay">250 ms</output>
+                </div>
+                <input id="rydberg-decay" data-ui="decay" type="range" min="1" max="2000" step="1" value="250">
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-sustain-level">Sustain level</label>
+                  <output data-ui="sustain-level-value" for="rydberg-sustain-level">100%</output>
+                </div>
+                <input id="rydberg-sustain-level" data-ui="sustain-level" type="range" min="0" max="100" step="1" value="100">
+              </div>
+              <div>
+                <div class="section-heading">
+                  <span class="parameter-name">
+                    <label for="rydberg-release">Release</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Release" data-parameter-help="Sets how long a note takes to fade after it ends. Longer releases leave a tail that can overlap the next note.">?</button>
+                  </span>
+                  <output data-ui="release-value" for="rydberg-release">0 ms</output>
+                </div>
+                <input id="rydberg-release" data-ui="release" type="range" min="0" max="3000" step="1" value="0" aria-describedby="music-help">
               </div>
               <div class="parameter-field" data-ui="articulation-control" hidden>
                 <span class="parameter-name">
@@ -180,6 +180,73 @@
                 </select>
               </div>
               <p id="articulation-help" class="subtle sound-help" data-ui="articulation-help" hidden>Sustain holds notes across consecutive samples and releases them when their excitation is absent.</p>
+            </div>
+            <svg class="amp-contour" viewBox="0 0 360 62" preserveAspectRatio="none" role="img" aria-label="Amplitude envelope for a one-second held note">
+              <line data-ui="envelope-off" y1="3" y2="57"></line>
+              <path data-ui="envelope-trace"></path>
+            </svg>
+            <p id="music-help" class="subtle">The dotted line marks note off after one second in the preview. Gate sets the length of retriggered notes during playback.</p>
+          </details>
+          <details class="sound-details" open>
+            <summary>Oscillators and mixer</summary>
+            <div class="music-sliders">
+              <div class="parameter-field">
+                <span class="parameter-name">
+                  <label for="rydberg-waveform-mode">OSC 1 waveform control</label>
+                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Particle on a ring plays the changing probability density of a simulated particle. Manual blends adjacent waveforms. Quantum walk moves that blend. Bell pair chooses waveform and pan together. Weak measurement moves the blend by probing a driven pair.">?</button>
+                </span>
+                <select id="rydberg-waveform-mode" data-ui="waveform-mode">
+                  <option value="ring-density">Particle on a ring</option>
+                  <option value="manual">Manual</option>
+                  <option value="quantum">Quantum walk</option>
+                  <option value="bell">Bell pair · waveform and pan</option>
+                  <option value="weak-pair">Weak measurement · waveform blend</option>
+                </select>
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-osc1-level">OSC 1 level</label>
+                  <output data-ui="osc1-level-value" for="rydberg-osc1-level">100%</output>
+                </div>
+                <input id="rydberg-osc1-level" data-ui="osc1-level" type="range" min="0" max="100" step="1" value="100">
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-osc2-level">OSC 2 level</label>
+                  <output data-ui="osc2-level-value" for="rydberg-osc2-level">0%</output>
+                </div>
+                <input id="rydberg-osc2-level" data-ui="osc2-level" type="range" min="0" max="100" step="1" value="0">
+              </div>
+              <div class="parameter-field">
+                <label for="rydberg-osc2-wave">OSC 2 waveform</label>
+                <select id="rydberg-osc2-wave" data-ui="osc2-wave">
+                  <option value="sawtooth">Sawtooth</option>
+                  <option value="triangle">Triangle</option>
+                  <option value="square">Square</option>
+                  <option value="sine">Sine</option>
+                </select>
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-osc2-tune">OSC 2 tuning</label>
+                  <output data-ui="osc2-tune-value" for="rydberg-osc2-tune">0 semitones</output>
+                </div>
+                <input id="rydberg-osc2-tune" data-ui="osc2-tune" type="range" min="-24" max="24" step="1" value="0">
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-osc2-fine">OSC 2 fine tune</label>
+                  <output data-ui="osc2-fine-value" for="rydberg-osc2-fine">0 cents</output>
+                </div>
+                <input id="rydberg-osc2-fine" data-ui="osc2-fine" type="range" min="-100" max="100" step="1" value="0">
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-noise-level">White noise level</label>
+                  <output data-ui="noise-level-value" for="rydberg-noise-level">0%</output>
+                </div>
+                <input id="rydberg-noise-level" data-ui="noise-level" type="range" min="0" max="100" step="1" value="0">
+              </div>
               <div class="waveform-blend" data-ui="ring-panel">
                 <div class="section-heading">
                   <label for="rydberg-ring-levels">Fill levels together</label>
@@ -253,11 +320,25 @@
                   <span data-ui="bell-theory"></span>
                 </div>
               </div>
+            </div>
+          </details>
+          <details class="sound-details">
+            <summary>Filter (VCF)</summary>
+            <div class="music-sliders">
+              <div class="parameter-field">
+                <label for="rydberg-filter-type">Filter type</label>
+                <select id="rydberg-filter-type" data-ui="filter-type">
+                  <option value="lowpass">LPF · Low-pass</option>
+                  <option value="highpass">HPF · High-pass</option>
+                  <option value="bandpass">BPF · Band-pass</option>
+                  <option value="bypass">Bypass</option>
+                </select>
+              </div>
               <div>
                 <div class="section-heading">
                   <span class="parameter-name">
-                    <label for="rydberg-cutoff">Filter cutoff</label>
-                    <button class="parameter-help" type="button" aria-label="Help for Filter cutoff" data-parameter-help="A low-pass filter reduces frequencies above the cutoff. Lower it for a darker sound or raise it to hear more of the high frequencies.">?</button>
+                    <label for="rydberg-cutoff" data-ui="cutoff-label">Filter cutoff</label>
+                    <button class="parameter-help" type="button" aria-label="Help for Filter cutoff" data-parameter-help="Low-pass reduces highs, high-pass reduces lows, and band-pass emphasizes frequencies near its center.">?</button>
                   </span>
                   <output data-ui="cutoff-value" for="rydberg-cutoff">18,000 Hz</output>
                 </div>
@@ -267,11 +348,56 @@
                 <div class="section-heading">
                   <span class="parameter-name">
                     <label for="rydberg-resonance">Resonance</label>
-                    <button class="parameter-help" type="button" aria-label="Help for Resonance" data-parameter-help="Boosts frequencies around the filter cutoff. Higher values make the filtered sound more pronounced.">?</button>
+                    <button class="parameter-help" type="button" aria-label="Help for Resonance" data-parameter-help="Emphasizes the cutoff in low-pass and high-pass modes. In band-pass mode, higher Q narrows the band around the center frequency.">?</button>
                   </span>
                   <output data-ui="resonance-value" for="rydberg-resonance">0 dB</output>
                 </div>
                 <input id="rydberg-resonance" data-ui="resonance" type="range" min="0" max="12" step="0.5" value="0">
+              </div>
+              <div class="parameter-field">
+                <label for="rydberg-filter-envelope">Filter envelope</label>
+                <select id="rydberg-filter-envelope" data-ui="filter-envelope">
+                  <option value="off">Off</option>
+                  <option value="amp">Amplitude envelope</option>
+                  <option value="dedicated">Dedicated envelope</option>
+                </select>
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-filter-amount">Envelope amount</label>
+                  <output data-ui="filter-amount-value" for="rydberg-filter-amount">2 octaves</output>
+                </div>
+                <input id="rydberg-filter-amount" data-ui="filter-amount" type="range" min="-5" max="5" step="0.1" value="2">
+              </div>
+              <div class="music-sliders filter-contour-controls" data-ui="filter-contour-controls" hidden>
+                <div class="parameter-field">
+                  <div class="section-heading">
+                    <label for="rydberg-filter-attack">Filter attack</label>
+                    <output data-ui="filter-attack-value" for="rydberg-filter-attack">10 ms</output>
+                  </div>
+                  <input id="rydberg-filter-attack" data-ui="filter-attack" type="range" min="1" max="2000" step="1" value="10">
+                </div>
+                <div class="parameter-field">
+                  <div class="section-heading">
+                    <label for="rydberg-filter-decay">Filter decay</label>
+                    <output data-ui="filter-decay-value" for="rydberg-filter-decay">250 ms</output>
+                  </div>
+                  <input id="rydberg-filter-decay" data-ui="filter-decay" type="range" min="1" max="2000" step="1" value="250">
+                </div>
+                <div class="parameter-field">
+                  <div class="section-heading">
+                    <label for="rydberg-filter-sustain">Filter sustain level</label>
+                    <output data-ui="filter-sustain-value" for="rydberg-filter-sustain">25%</output>
+                  </div>
+                  <input id="rydberg-filter-sustain" data-ui="filter-sustain" type="range" min="0" max="100" step="1" value="25">
+                </div>
+                <div class="parameter-field">
+                  <div class="section-heading">
+                    <label for="rydberg-filter-release">Filter release</label>
+                    <output data-ui="filter-release-value" for="rydberg-filter-release">250 ms</output>
+                  </div>
+                  <input id="rydberg-filter-release" data-ui="filter-release" type="range" min="0" max="3000" step="1" value="250">
+                </div>
               </div>
               <div class="parameter-field" data-ui="quantum-source-control">
                 <span class="parameter-name">
@@ -293,6 +419,48 @@
                   <output data-ui="quantum-depth-value" for="rydberg-depth">0 octaves</output>
                 </div>
                 <input id="rydberg-depth" data-ui="quantum-depth" type="range" min="0" max="4" step="0.1" value="0" disabled>
+              </div>
+            </div>
+          </details>
+          <details class="sound-details">
+            <summary>Low-frequency oscillator (LFO)</summary>
+            <div class="music-sliders">
+              <div class="parameter-field">
+                <label for="rydberg-lfo-wave">LFO waveform</label>
+                <select id="rydberg-lfo-wave" data-ui="lfo-wave">
+                  <option value="sine">Sine</option>
+                  <option value="triangle">Triangle</option>
+                  <option value="square">Square</option>
+                  <option value="sawtooth">Sawtooth</option>
+                </select>
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-lfo-rate">Rate</label>
+                  <output data-ui="lfo-rate-value" for="rydberg-lfo-rate">5 Hz</output>
+                </div>
+                <input id="rydberg-lfo-rate" data-ui="lfo-rate" type="range" min="0.1" max="20" step="0.1" value="5">
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-lfo-amp">Amplitude depth</label>
+                  <output data-ui="lfo-amp-value" for="rydberg-lfo-amp">0%</output>
+                </div>
+                <input id="rydberg-lfo-amp" data-ui="lfo-amp" type="range" min="0" max="100" step="1" value="0">
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-lfo-pitch">Pitch depth</label>
+                  <output data-ui="lfo-pitch-value" for="rydberg-lfo-pitch">0 cents</output>
+                </div>
+                <input id="rydberg-lfo-pitch" data-ui="lfo-pitch" type="range" min="0" max="200" step="1" value="0">
+              </div>
+              <div class="parameter-field">
+                <div class="section-heading">
+                  <label for="rydberg-lfo-filter">Filter depth</label>
+                  <output data-ui="lfo-filter-value" for="rydberg-lfo-filter">0 octaves</output>
+                </div>
+                <input id="rydberg-lfo-filter" data-ui="lfo-filter" type="range" min="0" max="4" step="0.1" value="0">
               </div>
             </div>
           </details>
@@ -965,8 +1133,9 @@
           <p><strong>Evolution duration (ΩT)</strong> sets the physical step between samples to <strong>ΩT / 32</strong>. The default ΩT of 24 gives a step of 0.75 in Ωt. <strong>Tempo</strong> changes only the audio interval, from 320 ms at 0.5× to 80 ms at 2×. If a tick is missed, the clock continues and the missed chord is silent.</p>
           <p>In <strong>MIDI playback</strong>, <strong>Play phrase</strong> uses the phase flip slider. In <strong>Play live</strong>, press <strong>Flip now</strong> while listening. <strong>Loop phrase</strong> repeats the selected MIDI pattern. The drive and flip timing restart each pass, and the state is held during the ending readout. Quantum chain carries the full state, and Weak measurement can carry its measured ending. Each new manual Play starts all atoms off.</p>
           <p><strong>Tempo</strong> scales the MIDI’s speed from 0.5× to 2×, including tempo changes in the file. Move it while playing to retime upcoming notes and keep the current position and quantum state. Sounding notes finish their current gate and release.</p>
-          <p><strong>Attack</strong> sets the fade in and <strong>Release</strong> sets the fade out. <strong>Gate</strong> scales each retriggered note's length. In Autonomous playback the base length is one clock interval. In MIDI playback it is the portion of the source note within the half-beat. Choose <strong>Sustain</strong> in Autonomous playback to hold pitches through consecutive samples.</p>
-          <p>Under <strong>Voice and filter</strong>, quantum modulation follows the mean excitation or the probability of a non-rest result. Both use the probabilities already calculated at each readout. <strong>Cross-modulation and space</strong> adds FM, ring modulation, reverb, and stereo pan. These controls shape the sound from the same sampled quantum state.</p>
+          <p><strong>Attack</strong> brings each note to its peak. <strong>Decay</strong> takes it to the <strong>Sustain level</strong>, and <strong>Release</strong> fades it after note off. <strong>Gate</strong> scales each retriggered note's length. In Autonomous playback the base length is one clock interval. In MIDI playback it is the portion of the source note within the half-beat. Choose <strong>Sustain</strong> in Autonomous playback to hold pitches through consecutive samples.</p>
+          <p>Under <strong>Oscillators and mixer</strong>, blend OSC 1 with a tunable second oscillator and white noise. In <strong>Filter (VCF)</strong>, select low-pass, high-pass or band-pass and choose the amplitude envelope or a dedicated filter envelope for a sweep. The <strong>LFO</strong> can modulate amplitude, pitch and filter frequency together.</p>
+          <p>Under <strong>Filter (VCF)</strong>, quantum modulation follows the mean excitation or the probability of a non-rest result. Both use the probabilities already calculated at each readout. <strong>Cross-modulation and space</strong> adds FM, ring modulation, reverb, and stereo pan. These controls shape the sound from the same sampled quantum state.</p>
           </div>
         </details>
       </div>

@@ -68,7 +68,7 @@ test('gate, release, and volume restore, persist, and reject invalid saved range
   assert.equal(reloaded.ui.gate.attributes['aria-valuetext'], '35 percent note length');
   const high = loadApp({ gate: 900, release: 9999, volume: 200 });
   assert.equal(high.ui.gate.value, '200');
-  assert.equal(high.ui.release.value, '500');
+  assert.equal(high.ui.release.value, '3000');
   assert.equal(high.ui.volume.value, '100');
   const low = loadApp({ gate: -5, release: -30, volume: -1 });
   assert.equal(low.ui.gate.value, '10');

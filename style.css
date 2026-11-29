@@ -57,6 +57,10 @@ p { line-height: 1.45; }
 .parameter-name { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; }
 .sound-details { border-top: 1px solid var(--line); padding-top: .55rem; }
 .sound-details > summary { cursor: pointer; color: var(--accent); font-size: .875rem; }
+.amp-contour { display: block; width: 100%; height: 62px; margin-top: .6rem; background: #141928; }
+.amp-contour path { fill: none; stroke: var(--cyan); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.amp-contour line { stroke: var(--muted); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.filter-contour-controls { grid-column: 1 / -1; border-left: 2px solid var(--line); padding-left: .7rem; }
 .sound-details > .music-sliders { margin-top: .65rem; }
 .sound-help { grid-column: 1 / -1; margin: 0; }
 .waveform-blend { grid-column: 1 / -1; display: grid; gap: .35rem; }

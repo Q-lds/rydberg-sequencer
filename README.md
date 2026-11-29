@@ -76,16 +76,23 @@ The drive/flip timing restarts each pass; the quantum state is held unchanged
 during the fixed ending-readout interval. This is a classical simulation of a
 quantum model, with noncollapsing sound samples as a sonification convention.
 
-**Sound** has an EMS-inspired attack, hold and release envelope. **Attack**
-sets the fade in from 1–250 ms. **Gate** scales each note slice from 10–200%,
-and **Release** adds a fade of up to 500 ms. At zero release, a short fade
+In **Sound → Amplitude envelope (VCA)**, **Attack** and **Decay** run from 1 ms
+to 2 s. Decay brings the initial peak down to the **Sustain level** (0–100%).
+**Gate** scales each retriggered note from 10–200%, and **Release** adds a tail
+of up to 3 s. If the gate closes during attack or decay, release begins from
+the level reached at that instant. At zero release, a short fade
 fits inside the gate to prevent a click. **Tempo** runs from 0.5× to 2× and
 retimes upcoming events while keeping the current musical position. Already
 sounding retriggered notes finish their envelope at the original pitch and
 rate. **Volume** controls the whole mix, including release and reverb tails.
 
-Under **Sound → Voice and filter**, new sessions start with **Particle on a ring**.
-Each note plays the probability density at a fixed point on a simulated free
+Under **Sound → Oscillators and mixer**, OSC 1 starts with **Particle on a ring**.
+OSC 2 offers sine, triangle, square and sawtooth waves with coarse tuning
+(±24 semitones) and fine tuning (±100 cents). Set individual levels for OSC 1,
+OSC 2 and white noise. All three feed each note’s filter and amplitude envelope.
+OSC 2 and noise start at zero. The level, tuning and waveform controls work on held notes.
+
+In **Particle on a ring** mode, each note plays the probability density at a fixed point on a simulated free
 quantum ring. The note pitch sets the rate of one complete recurrence.
 Move **Amplitude** and **Phase** for any of the five momentum levels while a
 note is sounding. Amplitude is a relative weight from 0–100%. Phase runs from
@@ -154,8 +161,21 @@ Adjust **Probe strength** during playback. At 0% the drive acts alone, while
 100% projects the blend onto either endpoint. Replaying starts the pair at
 50% with the same sequence of random draws for the duration of the page visit.
 
-The low-pass filter has a logarithmic cutoff from 80 Hz to 18 kHz and up to
-12 dB of resonance above the Butterworth setting. In Autonomous Rydberg playback,
+**Filter (VCF)** has low-pass, high-pass, band-pass and bypass modes. The
+frequency control runs from 80 Hz to 18 kHz. In band-pass mode it sets the
+center frequency, and increasing resonance narrows the band. Each note has
+its own filter. Choose **Off** for manual control, **Amplitude envelope** to
+follow the VCA shape, or **Dedicated envelope** for independent attack,
+decay, sustain and release. **Envelope amount** sweeps up or down by as much
+as five octaves. The base frequency, mode, routing and sweep amount are live.
+Envelope times and sustain levels are captured when a note is triggered.
+
+**Low-frequency oscillator (LFO)** supplies a single free-running waveform
+at 0.1–20 Hz. Its three independent depth controls add tremolo to amplitude,
+vibrato to both oscillators in cents, and a sweep to filter frequency in octaves.
+More than one destination can use the same LFO at once.
+
+In Autonomous Rydberg playback,
 **Sustain** holds a pitch through consecutive draws, across cycle boundaries
 and tempo changes. A missing pitch starts its release. If it returns during
 that fade, the attack resumes from the current level.

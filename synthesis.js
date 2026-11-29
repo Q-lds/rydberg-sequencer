@@ -199,47 +199,63 @@
     return impulse;
   }
 
+  const noiseBuffers = new WeakMap();
+  function whiteNoise(audio) {
+    if (!noiseBuffers.has(audio)) {
+      const buffer = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+      const samples = buffer.getChannelData(0);
+      // Use a separate stream so noise never consumes a sequencer draw.
+      let seed = 179424673;
+      for (let i = 0; i < samples.length; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        samples[i] = seed / 2147483648 - 1;
+      }
+      noiseBuffers.set(audio, buffer);
+    }
+    return noiseBuffers.get(audio);
+  }
+
   function createOutput(audio, settings) {
     const waveformMix = createWaveformMix(audio, settings.waveform, settings.ringSpectrum);
     const input = audio.createGain();
-    const filter = audio.createBiquadFilter();
-    const unfiltered = audio.createGain();
-    const filtered = audio.createGain();
-    const mix = audio.createGain();
-    const dry = audio.createGain();
-    const wet = audio.createGain();
-    const room = audio.createConvolver();
-    const panner = audio.createStereoPanner();
-    const headroom = audio.createGain();
-    const limiter = audio.createWaveShaper();
-    const volume = audio.createGain();
-    const nodes = [input, filter, unfiltered, filtered, mix, dry, wet, room, panner, headroom, limiter, volume];
-    filter.type = 'lowpass';
+    const dry = audio.createGain(), wet = audio.createGain(), room = audio.createConvolver();
+    const panner = audio.createStereoPanner(), headroom = audio.createGain();
+    const limiter = audio.createWaveShaper(), volume = audio.createGain();
+    const pitchLfo = audio.createGain(), cutoffLfo = audio.createGain(), ampLfo = audio.createGain();
+    const nodes = [input, dry, wet, room, panner, headroom, limiter, volume, pitchLfo, cutoffLfo, ampLfo];
     limiter.curve = limitCurve;
     headroom.gain.value = .5;
-    input.connect(unfiltered).connect(mix);
-    input.connect(filter).connect(filtered).connect(mix);
-    mix.connect(dry).connect(panner);
-    mix.connect(wet).connect(room).connect(panner);
+    input.connect(dry).connect(panner);
+    input.connect(wet).connect(room).connect(panner);
     panner.connect(headroom).connect(limiter).connect(volume).connect(audio.destination);
-    let current;
-    let observable;
-    let cutoff;
+    ampLfo.connect(input.gain);
+    const voices = new Set();
+    let current, observable, lfo;
 
     function update(next, summary = observable) {
       const now = audio.currentTime;
       const set = (param, value) => current ? param.setTargetAtTime(value, now, smoothing) : param.setValueAtTime(value, now);
       const modulation = next.quantumSource !== 'off' && next.quantumDepth > 0;
-      const throughFilter = next.cutoff < 100 || next.resonance > 0 || modulation;
-      const base = cutoffFor(next.cutoff);
       const q = !summary?.probabilities.length ? 1 : next.quantumSource === 'population'
         ? summary.probabilities.reduce((sum, population) => sum + population, 0) / summary.probabilities.length
         : 1 - summary.rest;
       const octaves = modulation ? next.quantumDepth * (1 - Math.max(0, Math.min(1, q))) : 0;
-      const target = Math.min(audio.sampleRate / 2, Math.max(cutoffMin, base * 2 ** -octaves));
-      if (target !== cutoff) set(filter.frequency, target);
-      // The Web Audio low-pass Q is expressed in dB. Butterworth uses 1/√2.
-      if (next.resonance !== current?.resonance) set(filter.Q, next.resonance - 3.010299956639812);
+      const hz = Math.min(audio.sampleRate / 2, Math.max(cutoffMin, cutoffFor(next.cutoff) * 2 ** -octaves));
+      if (!lfo && (next.lfoAmp || next.lfoPitch || next.lfoFilter)) {
+        lfo = audio.createOscillator();
+        lfo.type = next.lfoWave;
+        lfo.frequency.value = next.lfoRate;
+        for (const depth of [pitchLfo, cutoffLfo, ampLfo]) lfo.connect(depth);
+        lfo.start(now);
+      }
+      if (lfo && next.lfoWave !== current?.lfoWave) lfo.type = next.lfoWave;
+      if (lfo && next.lfoRate !== current?.lfoRate) set(lfo.frequency, next.lfoRate);
+      if (next.lfoPitch !== current?.lfoPitch) set(pitchLfo.gain, next.lfoPitch);
+      if (next.lfoFilter !== current?.lfoFilter) set(cutoffLfo.gain, 1200 * next.lfoFilter);
+      if (next.lfoAmp !== current?.lfoAmp) {
+        set(ampLfo.gain, next.lfoAmp / 2);
+        set(input.gain, 1 - next.lfoAmp / 2);
+      }
       if (next.pan !== current?.pan) set(panner.pan, next.pan);
       if (next.volume !== current?.volume) set(volume.gain, next.volume);
       if (next.reverb !== current?.reverb) {
@@ -247,37 +263,47 @@
         set(dry.gain, 1 - next.reverb);
         set(wet.gain, next.reverb);
       }
-      if (throughFilter !== current?.throughFilter) {
-        set(unfiltered.gain, Number(!throughFilter));
-        set(filtered.gain, Number(throughFilter));
-      }
-      cutoff = target;
+      const useFilter = next.filterType !== 'bypass' && (next.filterType !== 'lowpass' || next.cutoff < 100 ||
+        next.resonance > 0 || modulation || next.lfoFilter > 0 || (next.filterRoute !== 'off' && next.filterAmount !== 0));
+      const settings = { ...next, hz, useFilter };
+      for (const updateVoice of voices) updateVoice(settings, current);
+      current = settings;
       observable = summary;
-      current = { ...next, throughFilter };
     }
 
     update(settings);
     return {
-      input,
-      waveformMix,
-      update,
+      input, waveformMix, pitchLfo, cutoffLfo, update,
+      attach(fn) { voices.add(fn); fn(current); },
+      detach(fn) { return voices.delete(fn); },
       observe(summary) {
         if (summary === observable) return;
         observable = summary;
         if (current.quantumSource !== 'off' && current.quantumDepth > 0) update(current);
       },
       tail: () => room.buffer?.duration ?? 0,
-      disconnect() { waveformMix.stop(); nodes.forEach(node => node.disconnect()); },
+      disconnect() {
+        waveformMix.stop();
+        if (lfo) { lfo.stop(); lfo.disconnect(); }
+        voices.clear();
+        nodes.forEach(node => node.disconnect());
+      },
     };
   }
 
-  function createVoice(audio, output, start, note, chord, waveformMix) {
+  function createVoice(audio, output, start, note, chord, effects) {
     const { pitch, fm, ring } = note;
     const hz = frequency(pitch);
-    const envelope = audio.createGain();
+    const envelope = audio.createGain(), mixer = audio.createGain(), osc1Level = audio.createGain();
+    const vcf = audio.createBiquadFilter(), filtered = audio.createGain(), bypass = audio.createGain();
+    osc1Level.connect(mixer);
+    mixer.connect(vcf).connect(filtered).connect(envelope);
+    mixer.connect(bypass).connect(envelope);
+    effects.cutoffLfo.connect(vcf.detune);
     const carriers = waveforms.map(() => {
       const oscillator = audio.createOscillator();
       oscillator.frequency.value = hz;
+      effects.pitchLfo.connect(oscillator.detune);
       return oscillator;
     });
     const gains = carriers.map(carrier => {
@@ -286,9 +312,9 @@
       carrier.connect(gain);
       return gain;
     });
-    waveformMix.connect(gains, carriers);
-    const nodes = [...carriers, ...gains, envelope];
-    const oscillators = [...carriers];
+    effects.waveformMix.connect(gains, carriers);
+    const nodes = [...carriers, ...gains, envelope, mixer, osc1Level, vcf, filtered, bypass];
+    const sources = [...carriers];
     envelope.gain.value = 0;
     envelope.connect(output);
     let partner;
@@ -299,11 +325,11 @@
         }
       }
     }
-    let destination = envelope;
+    let destination = osc1Level;
     if (partner !== undefined) {
       const modulator = audio.createOscillator();
       modulator.frequency.value = frequency(partner);
-      oscillators.push(modulator);
+      sources.push(modulator);
       nodes.push(modulator);
       if (fm) {
         const depth = audio.createGain();
@@ -318,43 +344,107 @@
         amplitude.gain.value = 1 - ring;
         depth.gain.value = ring;
         modulator.connect(depth).connect(amplitude.gain);
-        amplitude.connect(envelope);
+        amplitude.connect(osc1Level);
         destination = amplitude;
         nodes.push(amplitude, depth);
       }
     }
     gains.forEach(gain => gain.connect(destination));
+    let osc2, osc2Level, noiseLevel, stopAt = Infinity;
+    let plans, route, amount;
+    function addLayer(source, offset) {
+      const level = audio.createGain();
+      level.gain.value = 0;
+      source.connect(level).connect(mixer);
+      sources.push(source);
+      nodes.push(source, level);
+      const when = Math.max(start, audio.currentTime);
+      if (offset === undefined) source.start(when);
+      else source.start(when, offset);
+      if (Number.isFinite(stopAt)) source.stop(stopAt);
+      return level;
+    }
+    function applySweep(from, replacing) {
+      if (route === 'off' || !amount) {
+        if (replacing) {
+          vcf.detune.cancelScheduledValues(from);
+          vcf.detune.setValueAtTime(0, from);
+        }
+      } else {
+        const plan = route === 'amp' ? plans.shared : plans.dedicated;
+        automate(vcf.detune, plan.points, from, amount * 1200, replacing);
+      }
+    }
+    function update(next, previous) {
+      if (audio.currentTime >= stopAt) return;
+      const set = (param, value) => previous ? param.setTargetAtTime(value, audio.currentTime, smoothing)
+        : param.setValueAtTime(value, audio.currentTime);
+      if (next.osc1 !== previous?.osc1) set(osc1Level.gain, next.osc1);
+      if (!osc2 && next.osc2 > 0) {
+        osc2 = audio.createOscillator();
+        osc2.frequency.value = hz;
+        osc2.type = next.osc2Wave;
+        osc2.detune.value = next.osc2Cents;
+        effects.pitchLfo.connect(osc2.detune);
+        osc2Level = addLayer(osc2);
+      }
+      if (osc2) {
+        if (next.osc2 !== previous?.osc2) set(osc2Level.gain, next.osc2);
+        if (next.osc2Wave !== previous?.osc2Wave) osc2.type = next.osc2Wave;
+        if (next.osc2Cents !== previous?.osc2Cents) set(osc2.detune, next.osc2Cents);
+      }
+      if (!noiseLevel && next.noise > 0) {
+        const noise = audio.createBufferSource();
+        noise.buffer = whiteNoise(audio);
+        noise.loop = true;
+        noiseLevel = addLayer(noise, (pitch * .618033989 + start) % noise.buffer.duration);
+      }
+      if (noiseLevel && next.noise !== previous?.noise) set(noiseLevel.gain, next.noise);
+      if (next.filterType !== previous?.filterType && next.filterType !== 'bypass') vcf.type = next.filterType;
+      if (next.hz !== previous?.hz) set(vcf.frequency, next.hz);
+      if (next.resonance !== previous?.resonance || next.filterType !== previous?.filterType) {
+        const qDb = next.resonance - 3.010299956639812;
+        set(vcf.Q, next.filterType === 'bandpass' ? 10 ** (qDb / 20) : qDb);
+      }
+      if (next.useFilter !== previous?.useFilter) {
+        set(bypass.gain, Number(!next.useFilter));
+        set(filtered.gain, Number(next.useFilter));
+      }
+      if (route !== next.filterRoute || amount !== next.filterAmount) {
+        route = next.filterRoute;
+        amount = next.filterAmount;
+        if (plans) applySweep(audio.currentTime, true);
+      }
+    }
     let released = false;
     const clean = () => {
       if (released) return;
       released = true;
-      waveformMix.release(gains, carriers);
+      effects.waveformMix.release(gains, carriers);
+      // The browser can deliver onended after the entire output has stopped.
+      if (effects.detach(update)) {
+        for (const carrier of carriers) effects.pitchLfo.disconnect(carrier.detune);
+        if (osc2) effects.pitchLfo.disconnect(osc2.detune);
+        effects.cutoffLfo.disconnect(vcf.detune);
+      }
       nodes.forEach(node => node.disconnect());
     };
     carriers[0].onended = clean;
-    for (const oscillator of oscillators) oscillator.start(start);
+    for (const source of sources) source.start(start);
+    effects.attach(update);
     return {
-      gain: envelope.gain,
-      stop(time) { oscillators.forEach(oscillator => oscillator.stop(time)); },
+      schedule(next, from, replacing) {
+        plans = next;
+        automate(envelope.gain, plans.amp.points, from, 1, replacing);
+        applySweep(from, replacing);
+      },
+      stop(time) { stopAt = time; sources.forEach(source => source.stop(time)); },
       cancel() {
-        oscillators.forEach(oscillator => oscillator.stop(audio.currentTime));
+        if (released) return;
+        sources.forEach(source => source.stop(audio.currentTime));
         clean();
       },
     };
-  }
-
-  function trigger(audio, output, note, chord, waveformMix) {
-    const { start, noteOff, end, attack, release, velocity } = note;
-    const peak = peakFor(velocity, chord.length);
-    const holdUntil = release > 0 ? noteOff : noteOff - Math.min(antiClick, (noteOff - start) / 2);
-    const attackEnd = Math.min(start + attack, holdUntil);
-    const voice = createVoice(audio, output, start, note, chord, waveformMix);
-    voice.gain.setValueAtTime(0, start);
-    voice.gain.linearRampToValueAtTime(peak, attackEnd);
-    if (holdUntil > attackEnd) voice.gain.setValueAtTime(peak, holdUntil);
-    voice.gain.linearRampToValueAtTime(0, end);
-    voice.stop(end);
-    return voice.cancel;
   }
 
   function levelAt(points, time) {
@@ -366,50 +456,86 @@
     return from + (to - from) * (time - start) / (end - start);
   }
 
-  function releasePlan(points, at, release) {
-    const end = at + (release || antiClick);
-    return { at, end, release, points: [...points.filter(point => point[0] < at), [at, levelAt(points, at)], [end, 0]] };
+  // Keep the complete held contour as well as its gated form. Extending a tied
+  // note can then reveal the remainder of its attack or decay at the original rate.
+  function releasePlan(held, at, release, end = at + (release || antiClick)) {
+    const points = [...held.filter(point => point[0] < at), [at, levelAt(held, at)], [end, 0]];
+    return { at, end, release, held, points };
   }
 
-  function createSustain(audio, output, waveformMix) {
+  function notePlan(shape, peak, start, off, previous, retrigger) {
+    const at = retrigger && !shape.release ? off - Math.min(antiClick, (off - start) / 2) : off;
+    const initial = previous ? levelAt(previous.points, start) : 0;
+    const held = previous ? previous.points.filter(point => point[0] < start) : [];
+    const attackEnd = start + shape.attack;
+    held.push([start, initial], [attackEnd, peak]);
+    if (shape.sustain !== 1) held.push([attackEnd + shape.decay, peak * shape.sustain]);
+    return releasePlan(held, at, shape.release, retrigger ? off + shape.release : undefined);
+  }
+
+  function notePlans(note, peak, start, off, previous, retrigger) {
+    return {
+      amp: notePlan(note, peak, start, off, previous?.amp, retrigger),
+      shared: notePlan(note, 1, start, off, previous?.shared, retrigger),
+      dedicated: notePlan(note.filterAdsr, 1, start, off, previous?.dedicated, retrigger),
+    };
+  }
+
+  function automate(param, points, from, scale, replacing) {
+    if (replacing) param.cancelScheduledValues(from);
+    param.setValueAtTime(scale * levelAt(points, from), from);
+    for (const [time, value] of points) {
+      if (time > from) param.linearRampToValueAtTime(scale * value, time);
+    }
+  }
+
+  function trigger(audio, output, note, chord, effects) {
+    const voice = createVoice(audio, output, note.start, note, chord, effects);
+    voice.schedule(notePlans(note, peakFor(note.velocity, chord.length), note.start, note.noteOff, null, true), note.start, false);
+    voice.stop(note.end);
+    return voice.cancel;
+  }
+
+  function extendGate(plans, until) {
+    return Object.fromEntries(Object.entries(plans).map(([key, plan]) =>
+      [key, releasePlan(plan.held, until, plan.release)]));
+  }
+
+  function remainingPlans(plans, now) {
+    // Preserve future bends and the current level when reattacking during a tail.
+    return Object.fromEntries(Object.entries(plans).map(([key, plan]) =>
+      [key, { points: [[now, levelAt(plan.points, now)], ...plan.points.filter(([t]) => t > now)] }]));
+  }
+
+  function createSustain(audio, output, effects) {
     const voices = new Set();
     const latest = new Map();
 
-    function apply(voice, plan) {
-      const now = audio.currentTime;
-      const points = [[now, levelAt(plan.points, now)], ...plan.points.filter(point => point[0] > now)];
-      voice.plan = { ...plan, points };
-      voice.source.gain.cancelScheduledValues(now);
-      voice.source.gain.setValueAtTime(points[0][1], now);
-      for (const [time, value] of points.slice(1)) voice.source.gain.linearRampToValueAtTime(value, time);
+    function apply(voice, plans) {
+      voice.plans = plans;
+      voice.source.schedule(plans, audio.currentTime, true);
     }
-
     function remove(voice) {
       voice.source.cancel();
       voices.delete(voice);
       if (latest.get(voice.pitch) === voice) latest.delete(voice.pitch);
     }
-
     return {
       queue(time, until, notes, settings) {
         const undo = [];
         for (const note of notes) {
           const previous = latest.get(note.pitch);
-          // Roundoff at adjacent sample boundaries must not retrigger a held note.
-          const continues = previous && time <= previous.plan.at + 1e-8;
-          if (previous && time < previous.plan.end) {
-            const plan = previous.plan;
-            const cut = continues ? plan.at : time;
-            const points = plan.points.filter(point => point[0] < cut);
-            points.push([cut, levelAt(plan.points, cut)]);
-            if (!continues) points.push([Math.min(until, time + settings.attack), peakFor(note.velocity, notes.length)]);
-            apply(previous, releasePlan(points, until, settings.release));
-            undo.push(() => apply(previous, plan));
+          const peak = peakFor(note.velocity, notes.length);
+          if (previous && time < previous.plans.amp.end) {
+            const original = previous.plans;
+            const continues = time <= original.amp.at + 1e-8;
+            apply(previous, continues ? extendGate(original, until)
+              : notePlans(settings, peak, time, until, remainingPlans(original, audio.currentTime), false));
+            undo.push(() => apply(previous, original));
           } else {
-            const source = createVoice(audio, output, time, { ...settings, pitch: note.pitch }, notes, waveformMix);
+            const source = createVoice(audio, output, time, { ...settings, pitch: note.pitch }, notes, effects);
             const voice = { pitch: note.pitch, start: time, source };
-            const points = [[time, 0], [Math.min(until, time + settings.attack), peakFor(note.velocity, notes.length)]];
-            apply(voice, releasePlan(points, until, settings.release));
+            apply(voice, notePlans(settings, peak, time, until, null, false));
             latest.set(note.pitch, voice);
             voices.add(voice);
             undo.push(() => {
@@ -422,21 +548,17 @@
       },
       retime(now, ratio) {
         for (const voice of voices) {
-          const { at, points, release } = voice.plan;
-          if (voice.start > now || at <= now) continue;
-          const until = now + (at - now) * ratio;
-          const held = points.filter(point => point[0] < at);
-          held.push([at, levelAt(points, at)]);
-          apply(voice, releasePlan(held, until, release));
+          const at = voice.plans.amp.at;
+          if (voice.start <= now && at > now) apply(voice, extendGate(voice.plans, now + (at - now) * ratio));
         }
       },
       sounding(now) {
-        return new Set([...voices].filter(voice => voice.start <= now && now < voice.plan.end).map(voice => voice.pitch));
+        return new Set([...voices].filter(voice => voice.start <= now && now < voice.plans.amp.end).map(voice => voice.pitch));
       },
-      prune(now) { for (const voice of voices) if (voice.plan.end <= now) remove(voice); },
+      prune(now) { for (const voice of voices) if (voice.plans.amp.end <= now) remove(voice); },
       stop() { for (const voice of voices) remove(voice); },
     };
   }
 
-  globalThis.RydbergSynthesis = { waveforms, ringSpectrum, ringCycle, createWaveformWalk, createBellModulator, cutoffFor, createOutput, trigger, createSustain };
+  globalThis.RydbergSynthesis = { waveforms, ringSpectrum, ringCycle, createWaveformWalk, createBellModulator, cutoffFor, createOutput, notePlan, trigger, createSustain };
 })();

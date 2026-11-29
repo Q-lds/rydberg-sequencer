@@ -267,7 +267,10 @@
 
   const synthesisRanges = {
     ...ringRanges,
-    waveform: [0, 300], attack: [1, 250], cutoff: [0, 100], resonance: [0, 12], 'quantum-depth': [0, 4],
+    waveform: [0, 300], attack: [1, 2000], decay: [1, 2000], 'sustain-level': [0, 100],
+    'osc1-level': [0, 100], 'osc2-level': [0, 100], 'osc2-tune': [-24, 24], 'osc2-fine': [-100, 100], 'noise-level': [0, 100],
+    'filter-amount': [-5, 5], 'filter-attack': [1, 2000], 'filter-decay': [1, 2000], 'filter-sustain': [0, 100], 'filter-release': [0, 3000],
+    'lfo-rate': [.1, 20], 'lfo-amp': [0, 100], 'lfo-pitch': [0, 200], 'lfo-filter': [0, 4], cutoff: [0, 100], resonance: [0, 12], 'quantum-depth': [0, 4],
     'probe-strength': [0, 100], 'ring-levels': [1, 5], fm: [0, 100], ring: [0, 100], reverb: [0, 100], pan: [-100, 100],
   };
   const synthesisChoices = {
@@ -275,14 +278,25 @@
     'bell-preparation': ['entangled', 'dephased'],
     articulation: ['retrigger', 'sustain'],
     'quantum-source': ['off', 'population', 'activity'],
+    'osc2-wave': synthesis.waveforms, 'lfo-wave': synthesis.waveforms,
+    'filter-type': ['lowpass', 'highpass', 'bandpass', 'bypass'], 'filter-envelope': ['off', 'amp', 'dedicated'],
   };
+  const number = name => Number(ui[name].value);
   const noteSettings = () => ({
     attack: Number(ui.attack.value) / 1000, gate: selectedGate(), release: selectedRelease(),
+    decay: number('decay') / 1000, sustain: number('sustain-level') / 100,
+    filterAdsr: { attack: number('filter-attack') / 1000, decay: number('filter-decay') / 1000,
+      sustain: number('filter-sustain') / 100, release: number('filter-release') / 1000 },
     fm: Number(ui.fm.value) / 100, ring: Number(ui.ring.value) / 100,
   });
   const outputSettings = () => ({
     waveform: manualWaveform, volume: selectedVolume(), cutoff: Number(ui.cutoff.value), resonance: Number(ui.resonance.value),
     ringSpectrum: selectedRingSpectrum(),
+    osc1: number('osc1-level') / 100, osc2: number('osc2-level') / 100, noise: number('noise-level') / 100,
+    osc2Wave: ui['osc2-wave'].value, osc2Cents: 100 * number('osc2-tune') + number('osc2-fine'),
+    filterType: ui['filter-type'].value, filterRoute: ui['filter-envelope'].value, filterAmount: number('filter-amount'),
+    lfoWave: ui['lfo-wave'].value, lfoRate: number('lfo-rate'), lfoAmp: number('lfo-amp') / 100,
+    lfoPitch: number('lfo-pitch'), lfoFilter: number('lfo-filter'),
     quantumSource: isPhotonic() ? 'off' : ui['quantum-source'].value, quantumDepth: Number(ui['quantum-depth'].value),
     reverb: Number(ui.reverb.value) / 100, pan: run?.bellPan ?? Number(ui.pan.value) / 100,
   });
@@ -417,16 +431,33 @@
     ui.gate.disabled = canSustain && ui.articulation.value === 'sustain';
     ui['quantum-source-control'].hidden = ui['quantum-depth-control'].hidden = isPhotonic();
     ui['quantum-depth'].disabled = ui['quantum-source'].value === 'off';
+    const bandpass = ui['filter-type'].value === 'bandpass';
+    ui['cutoff-label'].textContent = bandpass ? 'Center frequency' : 'Filter cutoff';
+    ui['filter-amount'].disabled = ui['filter-envelope'].value === 'off';
+    ui['filter-contour-controls'].hidden = ui['filter-envelope'].value !== 'dedicated';
+    const preview = synthesis.notePlan(noteSettings(), 1, 0, 1, null, true);
+    const x = time => 3 + 354 * time / (preview.end + .05);
+    ui['envelope-off'].setAttribute('x1', x(1));
+    ui['envelope-off'].setAttribute('x2', x(1));
+    ui['envelope-trace'].setAttribute('d', preview.points.map(([time, level], i) =>
+      (i ? 'L' : 'M') + x(time).toFixed(2) + ' ' + (56 - 50 * level).toFixed(2)).join(' '));
     const pan = Number(ui.pan.value);
     const values = {
       attack: `${ui.attack.value} ms`,
       'probe-strength': `${ui['probe-strength'].value}%`,
       cutoff: `${Math.round(synthesis.cutoffFor(Number(ui.cutoff.value))).toLocaleString('en-US')} Hz`,
-      resonance: `${ui.resonance.value} dB`,
+      resonance: bandpass ? 'Q ' + (Math.SQRT1_2 * 10 ** (number('resonance') / 20)).toFixed(2) : `${ui.resonance.value} dB`,
       'quantum-depth': `${ui['quantum-depth'].value} ${Number(ui['quantum-depth'].value) === 1 ? 'octave' : 'octaves'}`,
       fm: `${ui.fm.value}%`, ring: `${ui.ring.value}%`, reverb: `${ui.reverb.value}%`,
       pan: pan === 0 ? 'Centre' : `${Math.abs(pan)}% ${pan < 0 ? 'left' : 'right'}`,
     };
+    const units = { ' ms': ['decay', 'filter-attack', 'filter-decay', 'filter-release'],
+      '%': ['osc1-level', 'osc2-level', 'noise-level', 'sustain-level', 'filter-sustain', 'lfo-amp'],
+      ' semitones': ['osc2-tune'], ' cents': ['osc2-fine', 'lfo-pitch'],
+      ' octaves': ['filter-amount', 'lfo-filter'], ' Hz': ['lfo-rate'] };
+    for (const [unit, names] of Object.entries(units)) {
+      for (const name of names) values[name] = ui[name].value + unit;
+    }
     for (const [name, value] of Object.entries(values)) {
       ui[`${name}-value`].textContent = value;
       ui[name].setAttribute('aria-valuetext', value);
@@ -921,7 +952,7 @@
       if (Number.isFinite(saved?.globalDetuning)) ui['global-detuning'].value = clamp(saved.globalDetuning, -100, 200);
       if (Number.isFinite(saved?.controlCoupling)) ui['control-coupling'].value = clamp(saved.controlCoupling, 0, 8);
       if (Number.isFinite(saved?.gate)) ui.gate.value = clamp(saved.gate, 10, 200);
-      if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 500);
+      if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 3000);
       if (Number.isFinite(saved?.volume)) ui.volume.value = clamp(saved.volume, 0, 100);
       if (Number.isFinite(saved?.tempo)) ui.tempo.value = clamp(saved.tempo, 50, 200);
       const savedFill = saved?.synthesis?.['ring-levels'];
@@ -1105,7 +1136,7 @@
         voice.cancel();
         const updated = timedVoice(take, voice, now, slot.settings);
         if (!updated) return [];
-        updated.cancel = synthesis.trigger(audio, slot.bus, updated, slot.voices, take.effects.waveformMix);
+        updated.cancel = synthesis.trigger(audio, slot.bus, updated, slot.voices, take.effects);
         return [updated];
       });
       slot.end = slot.voices.reduce((end, voice) => Math.max(end, voice.end), slot.time);
@@ -1224,7 +1255,7 @@
     bus.connect(take.effects.input);
     take.scheduled.push({ index, pass, time, end: voices.reduce((end, voice) => Math.max(end, voice.end), time), voices, settings, bus });
     for (const voice of voices) {
-      voice.cancel = synthesis.trigger(audio, bus, voice, voices, take.effects.waveformMix);
+      voice.cancel = synthesis.trigger(audio, bus, voice, voices, take.effects);
     }
   }
 
@@ -1401,7 +1432,7 @@
       take.effects = synthesis.createOutput(audio, outputSettings());
       if (autonomous) {
         ui.articulation.disabled = true;
-        if (ui.articulation.value === 'sustain') take.sustain = synthesis.createSustain(audio, take.effects.input, take.effects.waveformMix);
+        if (ui.articulation.value === 'sustain') take.sustain = synthesis.createSustain(audio, take.effects.input, take.effects);
       }
       ui[live ? 'live' : 'play'].textContent = 'Stop';
       if (photonic) {
@@ -1611,9 +1642,9 @@
         run.probeStrength = Number(ui[name].value) / 100;
       }
       reflectMusicalControls();
-      if (['volume', 'cutoff', 'resonance', 'quantum-depth', 'reverb', 'pan'].includes(name)) run?.effects?.update(outputSettings());
+      run?.effects?.update(outputSettings());
       if (name === 'tempo') changeTempo();
-      if (['gate', 'attack', 'release', 'fm', 'ring'].includes(name) && run?.feedback) {
+      if (['gate', 'attack', 'decay', 'sustain-level', 'release', 'filter-attack', 'filter-decay', 'filter-sustain', 'filter-release', 'fm', 'ring'].includes(name) && run?.feedback) {
         run.retimedSound.clear();
         discardFutureSlots(run, audio.currentTime);
         schedule(run);
@@ -1624,7 +1655,7 @@
   for (const name of Object.keys(synthesisChoices)) {
     ui[name].addEventListener('change', () => {
       reflectMusicalControls();
-      if (name === 'quantum-source') run?.effects?.update(outputSettings());
+      run?.effects?.update(outputSettings());
       if (name === 'waveform-mode' || name === 'bell-preparation') configureWaveform(run, audio?.currentTime);
       save();
     });

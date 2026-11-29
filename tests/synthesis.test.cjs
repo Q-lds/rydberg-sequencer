@@ -87,7 +87,7 @@ test('sustain survives retiming across a cycle boundary and a stalled clock rele
 });
 
 test('quantum modulation uses the underlying readout probabilities and preserves the sampled trajectories', async () => {
-  const settings = { autonomousPitches: [60, 67], initialConfiguration: '00' };
+  const settings = { autonomousPitches: [60, 67], initialConfiguration: '11', release: 500 };
   const reference = autonomous({}, settings);
   await reference.ui.play.fire('click');
   advance(reference, .3);
@@ -97,7 +97,8 @@ test('quantum modulation uses the underlying readout probabilities and preserves
     const app = autonomous({ 'quantum-source': source, 'quantum-depth': 4 }, settings);
     await app.ui.play.fire('click');
     advance(app, .3);
-    close(nodeFor(app, 'filter').frequency.events.at(-1).value, 18000 * 2 ** (-4 * (1 - q)));
+    assert.ok(app.voices.length >= 2);
+    for (const voice of app.voices) close(voice.filter.frequency.events.at(-1).value, 18000 * 2 ** (-4 * (1 - q)));
     assert.deepEqual(app.trajectories[0].masks, reference.trajectories[0].masks);
     assert.deepEqual(Array.from(app.trajectories[0].finalStates, state => Array.from(state)),
       Array.from(reference.trajectories[0].finalStates, state => Array.from(state)));
@@ -521,8 +522,8 @@ test('reverb persists past the last note, then the output and its tail disconnec
 });
 
 test('new controls restore, clamp and persist while Rydberg-only controls follow the instrument', async () => {
-  const app = autonomous({ attack: 999, waveform: 'invalid', articulation: 'sustain', 'quantum-depth': 5 });
-  assert.equal(app.ui['attack-value'].textContent, '250 ms');
+  const app = autonomous({ attack: 9999, waveform: 'invalid', articulation: 'sustain', 'quantum-depth': 5 });
+  assert.equal(app.ui['attack-value'].textContent, '2000 ms');
   assert.equal(app.ui.waveform.value, '100');
   assert.equal(app.ui['quantum-depth'].value, '4');
   assert.equal(app.ui['quantum-depth'].disabled, true);
@@ -539,4 +540,117 @@ test('new controls restore, clamp and persist while Rydberg-only controls follow
   assert.equal(app.ui['articulation-control'].hidden, true);
   assert.equal(app.ui['quantum-source-control'].hidden, true);
   assert.equal(app.ui.gate.disabled, false);
+});
+
+test('mixer layers can join a sounding note, follow tuning, and retire with its amplitude envelope', async () => {
+  const app = autonomous({}, { release: 900 });
+  await app.ui.play.fire('click');
+  advance(app, .14);
+  const [voice] = app.voices;
+  const originalEnd = voice.end;
+  assert.equal(voice.carriers.length, 4);
+  await slide(app, 'osc2-level', 70);
+  const osc2 = voice.carriers[4];
+  assert.equal(osc2.startTime, app.now());
+  await app.change('osc2-wave', 'square');
+  await slide(app, 'osc2-tune', -12);
+  await slide(app, 'osc2-fine', 7);
+  await slide(app, 'noise-level', 30);
+  const noise = nodeFor(app, 'buffer-source');
+  assert.equal(osc2.type, 'square');
+  close(osc2.detune.events.at(-1).value, -1193);
+  close(osc2.connections[0].gain.events.at(-1).value, .7);
+  close(noise.connections[0].gain.events.at(-1).value, .3);
+  assert.equal(noise.loop, true);
+  assert.ok(noise.buffer.getChannelData(0).slice(0, 256).some(v => v > .8));
+  assert.equal(noise.connections[0].connections[0], osc2.connections[0].connections[0]);
+  assert.equal(noise.stopTime, originalEnd);
+  assert.equal(osc2.stopTime, originalEnd);
+  const restored = loadApp(app.saved());
+  assert.equal(restored.ui['osc2-tune'].value, '-12');
+  assert.equal(restored.ui['osc2-wave'].value, 'square');
+  await app.ui.play.fire('click');
+  for (const node of [osc2, noise]) {
+    assert.equal(node.stopTime, app.now());
+    assert.ok(node.disconnected);
+  }
+});
+
+test('overlapping voices have independent filter ADSRs and live shared/dedicated/bypass routing', async () => {
+  const settings = { attack: 30, decay: 60, 'sustain-level': 50, 'filter-type': 'highpass',
+    'filter-envelope': 'amp', 'filter-amount': 2, 'filter-attack': 10, 'filter-decay': 70, 'filter-sustain': 10,
+    'filter-release': 100, cutoff: 55 };
+  const app = autonomous(settings, { release: 300 });
+  await app.ui.play.fire('click');
+  advance(app, .14);
+  const [voice] = app.voices;
+  const amp = [...voice.envelope.gain.events];
+  const linked = voice.filter.detune.events;
+  const peak = amp[1].value;
+  assert.equal(voice.filter.type, 'highpass');
+  assert.equal(linked.length, amp.length);
+  linked.forEach((e,i) => { close(e.time, amp[i].time); close(e.value, 2400 * amp[i].value / peak); });
+  await app.change('filter-envelope', 'dedicated');
+  await slide(app, 'filter-amount', -2);
+  assert.equal(app.ui['filter-contour-controls'].hidden, false);
+  const decay = voice.filter.detune.events.findLast(e => Math.abs(e.time - voice.start - .08) < 1e-8);
+  close(decay.value, -240);
+  assert.deepEqual(voice.envelope.gain.events, amp);
+  advance(app, .31);
+  const next = app.voices[1];
+  assert.notEqual(voice.filter, next.filter);
+  close(next.filter.detune.events[1].time, next.start + .01);
+  close(next.filter.detune.events[1].value, -2400);
+  await app.change('filter-type', 'bandpass');
+  assert.equal(app.ui['cutoff-label'].textContent, 'Center frequency');
+  close(next.filter.Q.events.at(-1).value, Math.SQRT1_2);
+  await app.change('filter-type', 'bypass');
+  assert.equal(next.filter.connections[0].gain.events.at(-1).value, 0);
+  await app.change('filter-envelope', 'off');
+  assert.equal(voice.filter.detune.events.at(-1).value, 0);
+});
+
+test('a single LFO reaches amplitude, both oscillator pitches, and every VCF on both instruments', async () => {
+  const synthesis = { 'osc2-level': 40, 'lfo-amp': 80, 'lfo-filter': 1.5, 'lfo-pitch': 35, 'lfo-rate': 3 };
+  for (const config of [{}, {autonomous:true, autonomousPitches:[60], initialConfiguration:'1'},
+    {instrument:'photonic'}, {instrument:'photonic', photonicPreset:'autonomous'}]) {
+    const app = sound({...config, synthesis});
+    await app.ui.play.fire('click');
+    while (!app.voices.length && app.now() < 4) app.tick(.01);
+    const lfo = app.audioNodes.find(n => n.kind === 'oscillator' && n.connections.length === 3);
+    assert.ok(lfo);
+    assert.equal(app.ui.error.hidden, true);
+    const [pitch, cutoff, amp] = lfo.connections;
+    close(pitch.gain.events.at(-1).value, 35);
+    close(cutoff.gain.events.at(-1).value, 1800);
+    close(amp.gain.events.at(-1).value, .4);
+    close(amp.connections[0].events.at(-1).value, .6);
+    const voiced = app.voices.filter(v => !v.envelope.disconnected);
+    assert.ok(voiced.length);
+    for (const voice of voiced) {
+      assert.equal(voice.carriers.length, 5);
+      assert.ok(voice.carriers.every(osc => pitch.connections.includes(osc.detune)));
+      assert.ok(cutoff.connections.includes(voice.filter.detune));
+    }
+    await app.change('lfo-wave', 'triangle');
+    await slide(app, 'lfo-rate', 7);
+    assert.equal(lfo.type, 'triangle');
+    close(lfo.frequency.events.at(-1).value, 7);
+    await app.ui.play.fire('click');
+    assert.equal(lfo.disconnected, true);
+  }
+});
+
+test('a tied note finishes its decay across draws and releases from its current level', async () => {
+  const app = autonomous({articulation:'sustain', attack:20, decay:500, 'sustain-level':25, 'filter-envelope':'amp'}, {release:400});
+  await app.ui.play.fire('click');
+  advance(app, .7);
+  const [voice] = app.voices;
+  assert.equal(app.voices.length, 1);
+  const events = voice.envelope.gain.events;
+  const peak = events.find(e=>e.type==='ramp' && Math.abs(e.time-voice.start-.02)<1e-8).value;
+  const settled = events.findLast(e=>Math.abs(e.time-voice.start-.52)<1e-8);
+  close(settled.value, peak*.25);
+  close(events.at(-2).value, peak*.25);
+  close(voice.filter.detune.events.at(-2).value, 600);
 });
