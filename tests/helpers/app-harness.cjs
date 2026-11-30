@@ -184,7 +184,8 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     },
     Math: Object.assign(Object.create(Math), { random }),
     Worker: worker, location: { protocol: worker ? 'https:' : 'file:', hash: '' },
-    setTimeout: (fn, delay) => setTimeout(fn, delay).unref(),
+    // Playback without a worker awaits these timers.
+    setTimeout,
     history: { pushState(_state, _title, hash) { sandbox.location.hash = hash; } },
     addEventListener() {},
     setInterval(fn) { const id = intervals.size + 1; intervals.set(id, fn); return id; },
