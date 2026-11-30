@@ -516,47 +516,94 @@ test('Bell sampling matches rotated two-qubit projectors, fair marginals and the
   }
 });
 
-test('Bell measurements drive waveform and stereo together and replay the settings when dephased', async () => {
-  for (const config of [{ autonomous: true, autonomousPitches: [60], initialConfiguration: '1' },
+const bellCount = app => Number.parseInt(app.ui['bell-sample'].textContent, 10);
+
+function bellSound(voice, time = voice.start) {
+  const atOnset = param => param.events.findLast(event => event.type === 'set' && Math.abs(event.time - time) < 1e-8)?.value;
+  const [panner] = voice.envelope.connections;
+  assert.equal(panner.kind, 'panner');
+  const pan = atOnset(panner.pan);
+  assert.ok(pan === -.75 || pan === .75);
+  const carriers = voice.carriers.slice(-2);
+  assert.deepEqual(carriers.map(carrier => carrier.type), ['sine', 'square']);
+  const weights = carriers.map(carrier => atOnset(carrier.connections[0].gain));
+  assert.deepEqual(weights, weights[0] === 1 ? [1, 0] : [0, 1]);
+  return `${weights[0] ? 'Sine' : 'Square'} · ${pan < 0 ? 'left' : 'right'}`;
+}
+
+test('Bell playback measures each sounding note, including simultaneous notes, at its audio onset', async () => {
+  for (const config of [{ autonomous: true, autonomousPitches: [60, 64, 67], initialConfiguration: '111' },
     {}, { instrument: 'photonic' }, { instrument: 'photonic', photonicPreset: 'autonomous' }]) {
-    const app = sound({ ...config, loop: true, synthesis: { waveform: 175, pan: 33, 'waveform-mode': 'bell' } });
-    const readPair = () => {
-      const [, tone, side, settings] = /^(Sine|Square) · (left|right) \((A[01], B[01])\)$/.exec(app.ui['bell-outcome'].textContent);
-      const weights = app.audioNodes.filter(n => n.kind === 'constant').map(targetWeight);
-      assert.deepEqual(weights, tone === 'Sine' ? [1, 0, 0, 0] : [0, 0, 1, 0]);
-      close(nodeFor(app, 'panner').pan.events.at(-1).value, side === 'left' ? -.75 : .75);
-      return [settings, tone];
-    };
+    const app = sound({ ...config, loop: true, synthesis: { 'waveform-mode': 'bell' } });
     await app.ui.play.fire('click');
-    assert.match(app.ui['bell-theory'].textContent, /Model S 2\.83/);
-    const prefix = [];
-    for (let i = 0; i < 10; i++) {
-      advance(app, .13 + i * .5);
-      assert.match(app.ui['bell-sample'].textContent, new RegExp('^' + (i + 1) + ' pairs? ·'));
-      prefix.push(readPair());
-    }
-    await app.change('bell-preparation', 'dephased');
-    const start = app.now();
-    assert.match(app.ui['bell-theory'].textContent, /Model S 1\.41/);
-    for (let i = 0; i < prefix.length; i++) {
-      advance(app, start + i * .5 + .01);
-      assert.deepEqual(readPair(), prefix[i]);
-    }
-    assert.equal(app.saved().synthesis.pan, 33);
-    assert.equal(app.saved().synthesis.waveform, 175);
-    assert.equal(loadApp(app.saved()).ui['bell-preparation'].value, 'dephased');
-    await app.change('waveform-mode', 'manual');
-    assert.equal(app.ui['bell-panel'].hidden, true);
-    assert.equal(app.ui['pan-control'].hidden, false);
-    assert.equal(app.ui['waveform-control'].hidden, false);
-    close(nodeFor(app, 'panner').pan.events.at(-1).value, .33);
-    assert.deepEqual(app.audioNodes.filter(n => n.kind === 'constant').map(targetWeight), [0, .25, .75, 0]);
-    await app.change('waveform-mode', 'bell');
+    advance(app, .11);
+    assert.equal(bellCount(app), 0);
+    advance(app, .13);
+    const chord = app.voices.filter(voice => voice.start <= app.now());
+    if (config.autonomous) assert.equal(chord.length, 3);
+    assert.equal(bellCount(app), chord.length);
+    const outcomes = chord.map(voice => bellSound(voice));
+    if (outcomes.length) assert.ok(app.ui['bell-outcome'].textContent.startsWith(outcomes.at(-1)));
+    advance(app, 3.2);
+    const sounded = app.voices.filter(voice => voice.start <= app.now());
+    assert.ok(sounded.length > chord.length);
+    assert.equal(bellCount(app), sounded.length);
     await app.ui.play.fire('click');
-    const finalSample = app.ui['bell-sample'].textContent;
     app.tick(1);
-    assert.equal(app.ui['bell-sample'].textContent, finalSample);
+    assert.equal(bellCount(app), sounded.length);
   }
+});
+
+test('changing Bell preparation replays the draws on upcoming notes through a tempo change', async () => {
+  const app = autonomous({ waveform: 175, pan: 33, 'waveform-mode': 'manual' }, { release: 350 });
+  await app.ui.play.fire('click');
+  advance(app, .09);
+  const [first] = app.voices;
+  await app.change('waveform-mode', 'bell');
+  assert.equal(app.voices[0], first);
+  assert.equal(bellCount(app), 0);
+  assert.match(app.ui['bell-theory'].textContent, /Model S 2\.83/);
+  advance(app, .24);
+  const [, tone, settings] = /^(Sine|Square) · (?:left|right) \((A[01], B[01])\)$/.exec(app.ui['bell-outcome'].textContent);
+  const pending = app.voices[1];
+  const firstSound = bellSound(first);
+  assert.equal(bellCount(app), 1);
+  await app.change('bell-preparation', 'dephased');
+  assert.match(app.ui['bell-theory'].textContent, /Model S 1\.41/);
+  assert.equal(bellCount(app), 0);
+  await slide(app, 'tempo', 50);
+  assert.equal(pending.oscillator.disconnected, true);
+  advance(app, .29);
+  assert.equal(bellCount(app), 0);
+  advance(app, .33);
+  assert.equal(bellCount(app), 1);
+  assert.ok(app.ui['bell-outcome'].textContent.startsWith(tone));
+  assert.ok(app.ui['bell-outcome'].textContent.endsWith(`(${settings})`));
+  assert.ok(app.ui['bell-outcome'].textContent.startsWith(bellSound(app.voices.at(-1))));
+  assert.equal(bellSound(first), firstSound);
+  assert.equal(app.saved().synthesis.pan, 33);
+  assert.equal(app.saved().synthesis.waveform, 175);
+  assert.equal(loadApp(app.saved()).ui['bell-preparation'].value, 'dephased');
+  await app.change('waveform-mode', 'manual');
+  assert.equal(app.ui['bell-panel'].hidden, true);
+  assert.equal(app.ui['pan-control'].hidden, false);
+  assert.equal(app.ui['waveform-control'].hidden, false);
+  close(nodeFor(app, 'panner').pan.events.at(-1).value, .33);
+  assert.deepEqual(app.audioNodes.filter(n => n.kind === 'constant').map(targetWeight), [0, .25, .75, 0]);
+});
+
+test('a sustained Bell note measures again on reattack after a rest', async () => {
+  const app = autonomous({ articulation: 'sustain', 'waveform-mode': 'bell' }, { release: 350 });
+  await app.ui.play.fire('click');
+  advance(app, 1.39);
+  assert.equal(bellCount(app), 1);
+  const [held] = app.voices;
+  const first = bellSound(held);
+  advance(app, 1.41);
+  assert.equal(app.voices.length, 1);
+  assert.equal(bellCount(app), 2);
+  assert.equal(bellSound(held), first);
+  assert.ok(app.ui['bell-outcome'].textContent.startsWith(bellSound(held, 1.4)));
 });
 
 test('reverb persists past the last note, then the output and its tail disconnect', async () => {

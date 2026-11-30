@@ -151,6 +151,27 @@ test('an offset audio clock preserves oscillator onset rounding', async t => {
   assert.equal(starts[0] * 44100 > origin + frame, time * 44100 > frame);
 });
 
+test('WAV export connects Bell measurements to note onsets for both articulations', async t => {
+  const silence = new Float32Array(44100);
+  mockAudio(t, silence, silence, 0);
+  globalThis.RydbergSynthesis.createRetrigger = (_audio, _effects, onset) => ({
+    queue: (_output, notes) => notes.forEach(note => onset(note.start)),
+  });
+  globalThis.RydbergSynthesis.createSustain = (_audio, _output, _effects, onset) => ({
+    prune() {},
+    queue: (_time, _until, notes) => notes.forEach(note => onset(note.start)),
+  });
+  for (const sustain of [false, true]) {
+    const starts = [];
+    const slots = [{ time: 0, voices: [] }, { time: .2, voices: [
+      { time: .2, duration: .1 }, { time: .2, duration: .1 }, { time: .37, duration: .1 },
+    ] }, { time: .7, voices: [] }][Symbol.iterator]();
+    await renderWave({ seconds: 1, slots, sustain, settings: { gate: 1, release: 0 },
+      waveform: { onset: time => starts.push(time) } }, () => {});
+    assert.deepEqual(starts, [.2, .2, .37]);
+  }
+});
+
 test('the WAV writer clips and interleaves stereo PCM across encoding blocks', async () => {
   const length = 65537;
   const left = new Float32Array(length);

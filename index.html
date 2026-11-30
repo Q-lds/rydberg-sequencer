@@ -207,7 +207,7 @@
               <div class="parameter-field">
                 <span class="parameter-name">
                   <label for="rydberg-waveform-mode">OSC 1 waveform control</label>
-                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Particle on a ring plays the changing probability density of a simulated particle. Manual blends adjacent waveforms. Quantum walk moves that blend. Bell pair chooses waveform and pan together. Weak measurement moves the blend by probing a driven pair.">?</button>
+                  <button class="parameter-help" type="button" aria-label="Help for Waveform control" data-parameter-help="Particle on a ring plays the changing probability density of a simulated particle. Manual blends adjacent waveforms. Quantum walk moves that blend. Bell pair chooses waveform and pan at each note onset. Weak measurement moves the blend by probing a driven pair.">?</button>
                 </span>
                 <select id="rydberg-waveform-mode" data-ui="waveform-mode">
                   <option value="ring-density">Particle on a ring</option>
@@ -332,9 +332,9 @@
                   <option value="entangled">Entangled pair</option>
                   <option value="dephased">Dephased mixture</option>
                 </select>
-                <p id="bell-listen">Listen in stereo for a mellow sine on the left or a buzzy square on the right. Together these occur on about 68% of ticks with entanglement and 50% after dephasing.</p>
+                <p id="bell-listen">Listen in stereo for a mellow sine on the left or a buzzy square on the right. Together these occur on about 68% of notes with entanglement and 50% after dephasing.</p>
                 <div class="bell-readout">
-                  <strong data-ui="bell-outcome">Press Play to measure a pair.</strong>
+                  <strong data-ui="bell-outcome">Waiting for a note onset.</strong>
                   <span data-ui="bell-sample">0 pairs</span>
                   <span data-ui="bell-theory"></span>
                 </div>
@@ -952,7 +952,7 @@
       </details>
       <details class="ref-guide"><summary>Bell pairs, waveform and stereo position</summary>
         <div class="panel guide">
-          <p>Every half second, the synth prepares a fresh simulated pair. Each qubit gets one of two randomly chosen measurement settings. The first result selects sine (+) or square (−). The second selects left (+) or right (−). Each result alone is a fair coin in both preparations.</p>
+          <p>The synth measures a fresh simulated pair at each note onset. Each note in a chord gets its own pair. Each qubit gets one of two randomly chosen measurement settings. The first result selects sine (+) or square (−). The second selects left (+) or right (−). Each result alone is a fair coin in both preparations.</p>
           <table class="guide-table">
             <caption>Chance of a match (sine on the left or square on the right)</caption>
             <thead><tr><th scope="col">Settings</th><th scope="col">Entangled</th><th scope="col">Dephased</th></tr></thead>

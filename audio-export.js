@@ -210,8 +210,8 @@
   function queueScore(audio, fade, timeAt, { seconds, slots, settings, output, sustain, waveform, signal }) {
     const synthesis = globalThis.RydbergSynthesis;
     const effects = synthesis.createOutput(audio, output, fade, timeAt(0));
-    const held = sustain ? synthesis.createSustain(audio, effects.input, effects) : null;
-    const retrigger = held ? null : synthesis.createRetrigger(audio, effects);
+    const held = sustain ? synthesis.createSustain(audio, effects.input, effects, waveform?.onset) : null;
+    const retrigger = held ? null : synthesis.createRetrigger(audio, effects, waveform?.onset);
     let slot;
     let waveformTick = 0;
 
@@ -221,12 +221,11 @@
       while (true) {
         signal?.throwIfAborted();
         const time = slot.value?.time ?? Infinity;
-        const waveformTime = waveform ? waveformTick * waveform.interval : Infinity;
+        const waveformTime = waveform?.interval ? waveformTick * waveform.interval : Infinity;
         if (Math.min(time, waveformTime) >= horizon) return;
         if (waveformTime <= time) {
-          const { position, pan } = waveform.sample(waveformTick++, waveformTime);
+          const { position } = waveform.sample(waveformTick++, waveformTime);
           effects.waveformMix.set(position, null, timeAt(waveformTime));
-          if (pan !== undefined) effects.update({ ...output, pan }, undefined, timeAt(waveformTime));
           continue;
         }
         const { voices, summary, until } = slot.value;

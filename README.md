@@ -150,12 +150,13 @@ probabilities, drives the same continuous blend. The walk follows elapsed audio
 time across loops and tempo changes. Switching to Manual restores the hand-set
 blend. Each new Play starts the walk again.
 
-**Bell pair · waveform and pan** measures a separate simulated two-qubit pair
-every half second. Qubit A selects sine (+1) or square (−1), and qubit B puts
-the sound 75% left (+1) or right (−1). Each setting on either side gives
-50/50 outcomes. Listen for sine on the left or square on the right. With
-uniformly sampled settings these combinations account for about 68% of ticks
-in the entangled mode and 50% in the dephased mode.
+**Bell pair · waveform and pan** measures a fresh simulated two-qubit pair at
+each sounding note onset, including each note in a chord. Qubit A selects sine
+(+1) or square (−1), and qubit B puts that note 75% left (+1) or right (−1).
+Sustained notes keep their outcome until they attack again. Each setting on
+either side gives 50/50 outcomes. Listen for sine on the left or square on the
+right. With uniformly sampled settings these combinations account for about
+68% of notes in the entangled mode and 50% in the dephased mode.
 
 The pair is prepared in `(|00⟩ + |11⟩)/√2`. **Dephased mixture** removes
 the coherence between those terms and retains their equal populations.
@@ -166,8 +167,8 @@ absolute value for independently chosen settings. These observables give
 `S = 2√2` for the entangled state and `S = √2` for the mixture. The display
 gives the model prediction and a running sample estimate once all four
 settings have occurred. Switching preparations during playback restarts the
-comparison with the same settings and random draws. Each new Play gets a new
-seed. The browser computes the joint probabilities and renders the audio locally.
+comparison on the next onset with the same settings and random draws. Each new
+Play gets a new seed. The browser computes the joint probabilities and renders the audio locally.
 See the [CHSH tutorial](https://quantum.cloud.ibm.com/docs/en/tutorials/chsh-inequality)
 for the measurement principle.
 

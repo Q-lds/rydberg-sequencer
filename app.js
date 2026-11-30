@@ -364,7 +364,7 @@
       sustain: number('filter-sustain') / 100, release: number('filter-release') / 1000 },
     fm: Number(ui.fm.value) / 100, ring: Number(ui.ring.value) / 100,
   });
-  const outputSettings = (take = run) => ({
+  const outputSettings = () => ({
     waveform: manualWaveform, volume: selectedVolume(), cutoff: Number(ui.cutoff.value), resonance: Number(ui.resonance.value),
     ringSpectrum: selectedRingSpectrum(),
     osc1: number('osc1-level') / 100, osc2: number('osc2-level') / 100, noise: number('noise-level') / 100,
@@ -373,7 +373,7 @@
     lfoWave: ui['lfo-wave'].value, lfoRate: number('lfo-rate'), lfoAmp: number('lfo-amp') / 100,
     lfoPitch: number('lfo-pitch'), lfoFilter: number('lfo-filter'),
     quantumSource: isPhotonic() ? 'off' : ui['quantum-source'].value, quantumDepth: Number(ui['quantum-depth'].value),
-    reverb: Number(ui.reverb.value) / 100, pan: take?.bellPan ?? Number(ui.pan.value) / 100,
+    reverb: Number(ui.reverb.value) / 100, pan: ui['waveform-mode'].value === 'bell' ? 0 : Number(ui.pan.value) / 100,
   });
 
   function showWaveform(position) {
@@ -420,6 +420,7 @@
     const ring = selectedRingSpectrum();
     const startingBlend = weak ? 150 : manualWaveform;
     const bell = mode === 'bell' ? synthesis.createBellModulator(ui['bell-preparation'].value) : null;
+    take?.bellNotes?.configure(bell);
     ui['weak-pair-panel'].hidden = !weak;
     if (weak) ui['weak-shot'].textContent = 'Before the first probe · 50% Bell-state probability';
     ui['bell-panel'].hidden = !bell;
@@ -427,7 +428,7 @@
     ui['waveform-control'].hidden = Boolean(bell || ring);
     ui['ring-panel'].hidden = !ring;
     if (bell) {
-      ui['bell-outcome'].textContent = 'Press Play to measure a pair.';
+      ui['bell-outcome'].textContent = 'Waiting for a note onset.';
       ui['bell-sample'].textContent = '0 pairs · Sample S —';
       ui['bell-theory'].textContent = `Model S ${bell.expected.toFixed(2)} · Local bound 2`;
     }
@@ -440,17 +441,7 @@
         take.probeStrength = Number(ui['probe-strength'].value) / 100;
       }
       take.waveformStart = start;
-      take.bell = bell;
-      take.bellTick = -1;
-      if (bell) {
-        // Reuse the draws when switching preparations during this take.
-        take.bellSeed ??= crypto.getRandomValues(new Uint32Array(1))[0];
-        advanceBellPair(take);
-      } else {
-        take.bellPan = null;
-        take.effects.update(outputSettings());
-        take.effects.waveformMix.set(startingBlend, ring);
-      }
+      take.effects.waveformMix.set(startingBlend, ring);
     }
     ui.waveform.disabled = weak || Boolean(walk && take?.effects);
     ui['waveform-help'].textContent = weak
@@ -477,22 +468,69 @@
     ui['weak-shot'].textContent = `Shot ${pair.shots} (${shot.outcome ? '+' : '−'}) · Bell-state probability ${percent(shot.before)} → ${percent(shot.after)}`;
   }
 
-  function measureBell(bell, tick, seed) {
-    const draw = stream => randomFor(tick, stream, seed);
+  function sampleBell(bell, index, seed) {
+    const draw = stream => randomFor(index, stream, seed);
     const x = Number(draw(0) >= .5), y = Number(draw(1) >= .5);
-    return { x, y, ...bell.measure(x, y, draw(2), draw(3)) };
+    return bell.sample(x, y, draw(2), draw(3));
   }
 
-  function advanceBellPair(take) {
-    const tick = Math.max(0, Math.floor((audio.currentTime - take.waveformStart) / .5));
-    if (tick === take.bellTick) return;
-    take.bellTick = tick;
-    const { x, y, a, b, trials, observed } = measureBell(take.bell, tick, take.bellSeed);
-    take.effects.waveformMix.set(a === 1 ? 0 : 200);
-    take.bellPan = b === 1 ? -.75 : .75;
-    take.effects.update(outputSettings());
-    ui['bell-outcome'].textContent = `${a === 1 ? 'Sine' : 'Square'} · ${b === 1 ? 'left' : 'right'} (A${x}, B${y})`;
-    ui['bell-sample'].textContent = `${trials} ${trials === 1 ? 'pair' : 'pairs'} · Sample S ${observed === null ? '—' : observed.toFixed(2)}`;
+  function createBellNotes() {
+    const pending = [];
+    let bell, seed, played = 0;
+
+    function flush() {
+      let latest, result;
+      while (pending[0]?.start <= audio.currentTime) {
+        const { shot } = pending.shift();
+        if (!shot) continue;
+        latest = shot;
+        result = bell.record(shot);
+        played = result.trials;
+      }
+      if (!latest) return;
+      const { x, y, a, b } = latest;
+      const { trials, observed } = result;
+      ui['bell-outcome'].textContent = `${a === 1 ? 'Sine' : 'Square'} · ${b === 1 ? 'left' : 'right'} (A${x}, B${y})`;
+      ui['bell-sample'].textContent = `${trials} ${trials === 1 ? 'pair' : 'pairs'} · Sample S ${observed === null ? '—' : observed.toFixed(2)}`;
+    }
+
+    // Reserve draws in audio time order. Re-queueing a future note can change
+    // its place in the sequence, but only onsets that have played count in S.
+    function assign(from) {
+      for (let index = from; index < pending.length; index++) {
+        const note = pending[index];
+        note.shot = bell ? sampleBell(bell, played + index, seed) : null;
+        note.voice.setBell(note.shot, note.start);
+      }
+    }
+
+    return {
+      flush,
+      configure(next) {
+        flush();
+        if (!bell && !next) return;
+        bell = next;
+        played = 0;
+        if (bell) seed ??= crypto.getRandomValues(new Uint32Array(1))[0];
+        assign(0);
+      },
+      onset(start, voice) {
+        flush();
+        const later = pending.findIndex(note => note.start > start);
+        const index = later === -1 ? pending.length : later;
+        const note = { start, voice };
+        pending.splice(index, 0, note);
+        assign(index);
+        return () => {
+          flush();
+          const index = pending.indexOf(note);
+          if (index === -1) return;
+          pending.splice(index, 1);
+          voice.cancelBell(start);
+          assign(index);
+        };
+      },
+    };
   }
 
   function reflectMusicalControls() {
@@ -1352,6 +1390,7 @@
   function stop(complete = false) {
     if (!run) return;
     const ended = run;
+    ended.bellNotes?.flush();
     run = undefined;
     clearInterval(ended.timer);
     cancelAnimationFrame(ended.frame);
@@ -1596,10 +1635,10 @@
   }
 
   function schedule(take) {
+    take.bellNotes.flush();
     if (take.pendingFlip) return;
     take.effects.waveformMix.flush();
     if (take.weakPair) advanceWeakPair(take);
-    if (take.bell) advanceBellPair(take);
     if (take.waveformWalk) {
       const position = take.waveformWalk(Math.max(0, audio.currentTime - take.waveformStart));
       take.effects.waveformMix.set(position);
@@ -1797,11 +1836,10 @@
     if (mode === 'bell') {
       const bell = synthesis.createBellModulator(ui['bell-preparation'].value);
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      let index = 0;
       return {
-        interval: .5,
-        sample(tick) {
-          const { a, b } = measureBell(bell, tick, seed);
-          return { position: a === 1 ? 0 : 200, pan: b === 1 ? -.75 : .75 };
+        onset(start, voice) {
+          voice.setBell(sampleBell(bell, index++, seed), start);
         },
       };
     }
@@ -1850,7 +1888,7 @@
         carry: !photonic && !autonomous && measurementMode === 'weak' && ui.carry.checked,
         initialMask: autonomous ? autonomousInitialMask : 0,
         flipPoint: autonomous ? null : selectedFlip(), dephased: ui.dephase.checked,
-        settings: noteSettings(), output: outputSettings(null),
+        settings: noteSettings(), output: outputSettings(),
         sustain: !photonic && ui.articulation.value === 'sustain',
       };
       if (photonic) {
@@ -1962,10 +2000,13 @@
       await audio.resume();
       if (run !== take) return;
       take.effects = synthesis.createOutput(audio, outputSettings());
-      take.retrigger = synthesis.createRetrigger(audio, take.effects);
+      take.bellNotes = createBellNotes();
+      take.retrigger = synthesis.createRetrigger(audio, take.effects, take.bellNotes.onset);
       if (!photonic) {
         ui.articulation.disabled = true;
-        if (ui.articulation.value === 'sustain') take.sustain = synthesis.createSustain(audio, take.effects.input, take.effects);
+        if (ui.articulation.value === 'sustain') {
+          take.sustain = synthesis.createSustain(audio, take.effects.input, take.effects, take.bellNotes.onset);
+        }
       }
       ui[live ? 'live' : 'play'].textContent = 'Stop';
       if (photonic) {
