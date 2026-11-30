@@ -1673,7 +1673,9 @@
     status.textContent = 'Rendering WAV…';
     let writer;
     let runner;
+    let capture;
     try {
+      capture = audioExport.createCapture();
       const photonic = isPhotonic();
       const filename = `${photonic ? 'photonic' : 'rydberg'}-${minutes}min.wav`;
       const autonomous = !photonic && isAutonomous();
@@ -1698,16 +1700,18 @@
       }
       const waveform = exportWaveform(take.output);
       if (typeof globalThis.showSaveFilePicker === 'function') {
+        let handle;
         try {
-          const handle = await globalThis.showSaveFilePicker({
+          handle = await globalThis.showSaveFilePicker({
             suggestedName: filename, types: [{ description: 'WAV audio', accept: { 'audio/wav': ['.wav'] } }],
           });
-          signal.throwIfAborted();
-          writer = await handle.createWritable();
         } catch (error) {
+          if (error.name === 'AbortError') exportController.abort(error);
           // Embedded or local contexts can expose the picker without permission to open it.
           if (error.name !== 'SecurityError') throw error;
         }
+        signal.throwIfAborted();
+        writer = await handle?.createWritable();
       }
       if (!link.hidden) {
         URL.revokeObjectURL(link.href);
@@ -1721,11 +1725,11 @@
         take.runner = runner;
       }
       let lastPercent = 0;
-      const blob = await audioExport.renderWave({ ...take, slots: exportSlots(take), waveform, signal, writer }, fraction => {
-        const percent = Math.floor(fraction * 10) * 10;
+      const blob = await audioExport.renderWave({ ...take, slots: exportSlots(take), waveform, signal, writer, capture }, fraction => {
+        const percent = Math.floor(fraction * 100);
         if (percent === lastPercent) return;
         lastPercent = percent;
-        status.textContent = percent === 100 ? 'Encoding WAV…' : `Rendering WAV… ${percent}%`;
+        status.textContent = percent === 100 ? 'Finishing WAV…' : `Rendering WAV… ${percent}%`;
       });
       signal.throwIfAborted();
       if (writer) {
@@ -1740,12 +1744,13 @@
         status.textContent = 'WAV ready.';
         link.click();
       }
-    } catch (error) {
+    } catch {
       await writer?.abort().catch(() => {});
-      status.textContent = signal.aborted || error.name === 'AbortError'
+      status.textContent = signal.aborted
         ? 'WAV export canceled.' : 'WAV export failed. Try again or choose a shorter duration.';
     } finally {
       runner?.close();
+      await capture?.close();
       exportController = undefined;
       refreshExportButton();
     }

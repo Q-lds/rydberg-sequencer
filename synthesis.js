@@ -237,7 +237,7 @@
     return noiseBuffers.get(audio);
   }
 
-  function createOutput(audio, settings, destination = audio.destination) {
+  function createOutput(audio, settings, destination = audio.destination, timeOrigin) {
     const waveformMix = createWaveformMix(audio, settings.waveform, settings.ringSpectrum);
     const input = audio.createGain();
     const dry = audio.createGain(), wet = audio.createGain(), room = audio.createConvolver();
@@ -292,9 +292,9 @@
       observable = summary;
     }
 
-    update(settings);
+    update(settings, undefined, timeOrigin ?? audio.currentTime);
     return {
-      input, waveformMix, pitchLfo, cutoffLfo, update,
+      input, waveformMix, pitchLfo, cutoffLfo, update, timeOrigin: timeOrigin ?? 0,
       attach(fn) { voices.add(fn); fn(current); },
       detach(fn) { return voices.delete(fn); },
       observe(summary, now) {
@@ -436,7 +436,7 @@
         const noise = audio.createBufferSource();
         noise.buffer = whiteNoise(audio);
         noise.loop = true;
-        noiseLevel = addLayer(noise, (pitch * .618033989 + start) % noise.buffer.duration);
+        noiseLevel = addLayer(noise, (pitch * .618033989 + (start - effects.timeOrigin)) % noise.buffer.duration);
       }
       if (noiseLevel && next.noise !== previous?.noise) set(noiseLevel.gain, next.noise);
       if (next.filterType !== previous?.filterType && next.filterType !== 'bypass') vcf.type = next.filterType;

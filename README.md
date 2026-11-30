@@ -13,6 +13,8 @@ needed to fill the selected duration. Stereo 44.1 kHz, 16-bit WAV uses about
 **10.6 MB** for 1 minute, **52.9 MB** for 5 minutes, or **105.8 MB** for 10 minutes.
 Export offers a one-minute limit on devices that report limited memory or a
 touch-only primary input. Use **Cancel export** to interrupt rendering or encoding.
+The export takes about as long as the audio. A single audio graph runs silently
+and writes short blocks as it goes, preserving notes and effects across blocks.
 
 To hear the Hamiltonian on its own, enable **Evolution → Autonomous playback**
 and press **Play**. Every sample draws one joint configuration from the Born
