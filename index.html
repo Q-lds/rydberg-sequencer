@@ -55,6 +55,12 @@
       <button type="button" role="tab" id="reference-tab" aria-controls="reference" aria-selected="false" tabindex="-1">Reference</button>
     </div>
     <div id="sequencer" role="tabpanel" aria-labelledby="sequencer-tab">
+    <div class="settings-transfer">
+      <p data-ui="settings-status" class="subtle" role="status"></p>
+      <button data-ui="import-settings" type="button">Import settings</button>
+      <button data-ui="export-settings" type="button">Export settings</button>
+      <input data-ui="settings-file" type="file" accept=".json,application/json" hidden>
+    </div>
     <div class="workspace" data-ui="workspace">
       <div class="instrument-column">
       <section class="panel field" data-ui="atomic-field" aria-labelledby="array-heading">

@@ -377,6 +377,9 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 .view-tabs button { border: 0; border-radius: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: .55rem .2rem; font-size: 1rem; }
 .view-tabs button[aria-selected="true"] { color: var(--cyan); border-bottom-color: currentColor; }
 .view-tabs button:focus-visible { outline-offset: -2px; }
+.settings-transfer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem; margin-bottom: .9rem; }
+.settings-transfer p { flex: 1 1 16rem; overflow-wrap: anywhere; }
+.settings-transfer p:empty { flex-basis: 0; }
 #reference { max-width: 68rem; margin-inline: auto; }
 .reference-intro { padding: clamp(.5rem, 2.5vw, 2rem) 0 1.4rem; }
 .reference-intro h2 { font-size: clamp(1.75rem, 3vw, 2.4rem); letter-spacing: -.04em; }

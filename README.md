@@ -7,6 +7,13 @@ trajectories, or generate a phrase with photons.
 Start with [the short guide](docs/how-it-works.md) for an overview of the two
 playback modes, the clock, and all four presets.
 
+Use **Export settings** to download a JSON file with your sound and playback
+settings, atom pitches, and positions. **Import settings** applies the file
+and stops current playback. Positions are saved as percentages of the board,
+so layouts transfer across screen sizes with the same simulated distances.
+The file can reopen a built-in clip. For an uploaded MIDI file, load the
+original MIDI separately to restore its track, phrase, and atom layout.
+
 Choose a duration beside **Export WAV** to render a new take locally from the
 current instrument, tempo, and sound settings. The export repeats phrases as
 needed to fill the selected duration. Stereo 44.1 kHz, 16-bit WAV uses about

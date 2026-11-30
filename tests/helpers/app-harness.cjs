@@ -27,6 +27,7 @@ class Element {
   setAttribute(name, value) { this.attributes[name] = String(value); }
   addEventListener(type, handler) { this.listeners.set(type, handler); }
   async fire(type, event = {}) { return this.listeners.get(type)?.({ target: this, ...event }); }
+  click() { this.clicked = true; return this.fire('click'); }
   append(...children) {
     children.forEach(child => { child.parentElement = this; });
     this.children.push(...children);
@@ -85,6 +86,9 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   const audioInstances = [];
   const voices = [];
   const audioNodes = [];
+  const downloads = [];
+  const objectUrls = new Map();
+  let objectId = 0;
   const parameter = () => {
     const events = [];
     return {
@@ -163,12 +167,24 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
     }
   }
   const sandbox = {
-    document: { getElementById: id => ids[id], createElement: tag => new Element(tag) },
+    document: {
+      getElementById: id => ids[id],
+      createElement(tag) {
+        const element = new Element(tag);
+        if (tag === 'a') element.click = () => downloads.push({ name: element.download, blob: objectUrls.get(element.href) });
+        return element;
+      },
+    },
     Option: function Option(label, value) { const option = new Element('option'); option.textContent = label; option.value = value; return option; },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
-    TextDecoder, TextEncoder, AbortController, AudioContext, crypto: require('node:crypto').webcrypto,
+    TextDecoder, TextEncoder, Blob, AbortController, AudioContext, crypto: require('node:crypto').webcrypto,
+    URL: {
+      createObjectURL(blob) { const url = 'blob:test/' + ++objectId; objectUrls.set(url, blob); return url; },
+      revokeObjectURL(url) { objectUrls.delete(url); },
+    },
     Math: Object.assign(Object.create(Math), { random }),
-    Worker: worker, location: { protocol: worker ? 'https:' : 'file:', hash: '' }, setTimeout,
+    Worker: worker, location: { protocol: worker ? 'https:' : 'file:', hash: '' },
+    setTimeout: (fn, delay) => setTimeout(fn, delay).unref(),
     history: { pushState(_state, _title, hash) { sandbox.location.hash = hash; } },
     addEventListener() {},
     setInterval(fn) { const id = intervals.size + 1; intervals.set(id, fn); return id; },
@@ -228,7 +244,7 @@ function loadApp(saved, { random = Math.random, root = path.resolve(__dirname, '
   vm.runInContext(fs.readFileSync(path.join(root, 'app.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'reference.js'), 'utf8'), context);
   return {
-    ui, ids, builds, readouts, trajectories, voices, audioNodes,
+    ui, ids, builds, readouts, trajectories, voices, audioNodes, downloads,
     now: () => audioInstances[0]?.currentTime ?? 0,
     saved: () => JSON.parse(storage.get('rydberg-sequencer-v1') || 'null'),
     async change(key, value) { ui[key].value = value; await ui[key].fire('change'); },

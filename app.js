@@ -16,6 +16,8 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const phraseBeats = 8;
   const maxAtoms = 24;
+  const boardX = [8, 92];
+  const boardY = [11, 89];
   const { samplesPerCycle, sampleSeconds } = clock;
   const feedbackLookahead = .5;
   const autonomousPitches = [48, 55, 60, 62, 64, 67, 69, 71];
@@ -29,7 +31,7 @@
   let phrase;
   let demoSetup = freshSetup();
   let midiSetup = demoSetup;
-  const autonomousSetup = { positions: new Map(), added: new Set(autonomousPitches), removed: new Set() };
+  let autonomousSetup = freshSetup();
   let setup = demoSetup;
   let selected;
   let atoms = [];
@@ -47,6 +49,8 @@
   let weakPairSeed;
   let fileRequest = 0;
   let cancelMidiImport;
+  let settingsRequest = 0;
+  let pendingMidiSettings;
   let passSequence = 0;
   let previewSeed = 0;
   let previewInitialMask = 0;
@@ -556,9 +560,13 @@
     nextFileRequest();
     ui.file.value = '';
     showError('');
+    setSong(exampleSong(example));
+  }
+
+  function exampleSong(example) {
     // Use the same MIDI parser as uploaded files, without needing a network
     // request when this app is opened directly from the filesystem.
-    setSong({ ...parseMidi(encodeMidi(example).buffer), fileName: example.title });
+    return { ...parseMidi(encodeMidi(example).buffer), fileName: example.title, exampleId: example.id };
   }
 
   function reflectEvolution() {
@@ -789,7 +797,7 @@
   }
 
   function moveAtom(pitch, x, y, atom = null) {
-    const point = { x: clamp(x, 8, 92), y: clamp(y, 11, 89) };
+    const point = { x: clamp(x, ...boardX), y: clamp(y, ...boardY) };
     if (phrase.pitches.some(other => other !== pitch && distance(point, setup.positions.get(other)) < 7)) return;
     setup.positions.set(pitch, point);
     if (!atom) {
@@ -915,17 +923,19 @@
     drawBoard();
   }
 
-  function setSong(target) {
+  function setSong(target, midiSettings) {
     stop();
     song = target;
     songClock = tempoClock(target.tempos, target.division);
-    midiSetup = target === demo ? demoSetup : freshSetup();
+    midiSetup = target === demo ? demoSetup : readLayout(midiSettings);
     selected = undefined;
     ui.track.replaceChildren(...song.tracks.map((track, index) => new Option(track.name, index)));
     ui.track.parentElement.hidden = song === demo || song.tracks.length === 1;
     ui.phrase.parentElement.hidden = song === demo;
     ui.demo.textContent = song === demo ? 'Reset demo' : 'Use demo';
-    ui.phrase.value = 1;
+    const track = Math.min(midiSettings?.track ?? 0, song.tracks.length - 1);
+    ui.track.value = track;
+    ui.phrase.value = midiSettings?.phrase ?? 1;
     showPhrase();
   }
 
@@ -1078,105 +1088,253 @@
     save();
   }
 
-  function restore() {
-    try {
-      const saved = JSON.parse(localStorage.getItem('rydberg-sequencer-v1'));
-      if (saved?.instrument === 'photonic') ui.instrument.value = 'photonic';
-      ui['photonic-preset'].value = Object.hasOwn(photonics.presets, saved?.photonicPreset) ? saved.photonicPreset : photonics.defaultPreset;
-      if (Number.isFinite(saved?.photonicPhase)) ui['photonic-phase'].value = clamp(saved.photonicPhase, 0, 360);
-      if (Number.isFinite(saved?.photonicMixing)) ui['photonic-mixing'].value = clamp(saved.photonicMixing, 0, 50);
-      ui['photonic-distinguishable'].checked = saved?.photonicDistinguishable === true;
-      ui.autonomous.checked = saved?.autonomous === true;
-      if (Number.isFinite(saved?.omegaT) && saved.omegaT >= 1 && saved.omegaT <= 48) {
-        ui['evolution-duration'].value = saved.omegaT;
+  const numericSettings = {
+    photonicPhase: ['photonic-phase', 0, 360], photonicMixing: ['photonic-mixing', 0, 50],
+    flip: ['flip', 0, 1000], strength: ['strength', 0, 100],
+    tailStrength: ['tail-strength', 0, 300], globalDetuning: ['global-detuning', -100, 200],
+    controlCoupling: ['control-coupling', 0, 8], gate: ['gate', 10, 200], release: ['release', 0, 3000],
+    volume: ['volume', 0, 100], tempo: ['tempo', 50, 200],
+  };
+  const choiceSettings = {
+    instrument: ['instrument', ['rydberg', 'photonic'], 'rydberg'],
+    photonicPreset: ['photonic-preset', Object.keys(photonics.presets), photonics.defaultPreset],
+    measurementMode: ['measurement-mode', ['fresh', 'weak', 'chain'], 'chain'],
+    evolution: ['evolution', Object.keys(evolutions), 'resonant'],
+  };
+  const toggleSettings = {
+    photonicDistinguishable: 'photonic-distinguishable', autonomous: 'autonomous',
+    dephase: 'dephase', carry: 'carry', loop: 'loop',
+  };
+  const settingsStorage = 'rydberg-sequencer-v1';
+  const settingsFormat = 'rydberg-sequencer';
+  const settingsVersion = 1;
+  const maxSettingsBytes = 256 * 1024;
+  const inRange = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
+  const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  function readLayout({ positions, added, removed } = {}) {
+    const layout = freshSetup();
+    if (Array.isArray(added)) layout.added = new Set(added.filter(isPitch).slice(0, maxAtoms));
+    if (Array.isArray(removed)) layout.removed = new Set(removed.filter(isPitch));
+    for (const [key, point] of Object.entries(positions || {})) {
+      if (isPitch(+key) && Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
+        layout.positions.set(+key, { x: clamp(point.x, ...boardX), y: clamp(point.y, ...boardY) });
       }
-      if (typeof saved?.initialConfiguration === 'string') ui['initial-configuration'].value = saved.initialConfiguration;
-      if (Array.isArray(saved?.autonomousPitches)) {
-        autonomousSetup.added = new Set(saved.autonomousPitches.filter(isPitch).slice(0, maxAtoms));
-      }
-      if (Number.isFinite(saved?.flip)) ui.flip.value = clamp(saved.flip, 0, 1000);
-      ui.dephase.checked = saved?.dephase === true;
-      ui.carry.checked = saved?.carry !== false;
-      ui['measurement-mode'].value = ['fresh', 'weak', 'chain'].includes(saved?.measurementMode) ? saved.measurementMode : 'chain';
-      ui.loop.checked = saved?.loop === true || (saved?.loop === undefined && ui['measurement-mode'].value === 'chain');
-      ui.evolution.value = Object.hasOwn(evolutions, saved?.evolution) ? saved.evolution : 'resonant';
-      if (Number.isFinite(saved?.strength)) ui.strength.value = clamp(saved.strength, 0, 100);
-      if (Number.isFinite(saved?.tailStrength)) ui['tail-strength'].value = clamp(saved.tailStrength, 0, 300);
-      if (Number.isFinite(saved?.globalDetuning)) ui['global-detuning'].value = clamp(saved.globalDetuning, -100, 200);
-      if (Number.isFinite(saved?.controlCoupling)) ui['control-coupling'].value = clamp(saved.controlCoupling, 0, 8);
-      if (Number.isFinite(saved?.gate)) ui.gate.value = clamp(saved.gate, 10, 200);
-      if (Number.isFinite(saved?.release)) ui.release.value = clamp(saved.release, 0, 3000);
-      if (Number.isFinite(saved?.volume)) ui.volume.value = clamp(saved.volume, 0, 100);
-      if (Number.isFinite(saved?.tempo)) ui.tempo.value = clamp(saved.tempo, 50, 200);
-      const savedFill = saved?.synthesis?.['ring-levels'];
-      if (Number.isFinite(savedFill)) fillRingAmplitudes(clamp(savedFill, 1, 5));
-      for (const [name, [min, max]] of Object.entries(synthesisRanges)) {
-        const value = saved?.synthesis?.[name];
-        if (Number.isFinite(value)) ui[name].value = clamp(value, min, max);
-      }
-      // Before the ring voice existed, saved sessions without a mode used Manual.
-      if (saved && !saved.synthesis?.['waveform-mode']) ui['waveform-mode'].value = 'manual';
-      for (const [name, choices] of Object.entries(synthesisChoices)) {
-        const value = saved?.synthesis?.[name];
-        if (choices.includes(value)) ui[name].value = value;
-      }
-      const legacyWave = synthesis.waveforms.indexOf(saved?.synthesis?.waveform);
-      if (legacyWave >= 0) ui.waveform.value = 100 * legacyWave;
-      manualWaveform = Number(ui.waveform.value);
-      if (Array.isArray(saved?.added)) demoSetup.added = new Set(saved.added.filter(isPitch).slice(0, maxAtoms));
-      if (Array.isArray(saved?.removed)) demoSetup.removed = new Set(saved.removed.filter(isPitch));
-      for (const [key, point] of Object.entries(saved?.positions || {})) {
-        if (isPitch(+key) && Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
-          demoSetup.positions.set(+key, { x: clamp(point.x, 8, 92), y: clamp(point.y, 11, 89) });
-        }
-      }
-      for (const [key, point] of Object.entries(saved?.autonomousPositions || {})) {
-        if (autonomousSetup.added.has(+key) && Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
-          autonomousSetup.positions.set(+key, { x: clamp(point.x, 8, 92), y: clamp(point.y, 11, 89) });
-        }
-      }
-    } catch {
-      // The sequencer is also usable in browsers with storage disabled.
     }
+    return layout;
+  }
+
+  function applySettings(saved, target = demo, midiSettings) {
+    for (const [key, [name, choices, fallback]] of Object.entries(choiceSettings)) {
+      ui[name].value = choices.includes(saved?.[key]) ? saved[key] : fallback;
+    }
+    for (const [key, name] of Object.entries(toggleSettings)) ui[name].checked = saved?.[key] === true;
+    ui.carry.checked = saved?.carry !== false;
+    if (saved?.loop === undefined) ui.loop.checked = ui['measurement-mode'].value === 'chain';
+    for (const [key, [name, min, max]] of Object.entries(numericSettings)) {
+      if (Number.isFinite(saved?.[key])) ui[name].value = clamp(saved[key], min, max);
+    }
+    if (inRange(saved?.omegaT, 1, 48)) ui['evolution-duration'].value = saved.omegaT;
+    if (typeof saved?.initialConfiguration === 'string') ui['initial-configuration'].value = saved.initialConfiguration;
+    demoSetup = readLayout(saved ?? undefined);
+    autonomousSetup = readLayout({
+      added: Array.isArray(saved?.autonomousPitches) ? saved.autonomousPitches : autonomousPitches,
+      positions: saved?.autonomousPositions,
+    });
+    for (const pitch of autonomousSetup.positions.keys()) {
+      if (!autonomousSetup.added.has(pitch)) autonomousSetup.positions.delete(pitch);
+    }
+    const savedFill = saved?.synthesis?.['ring-levels'];
+    if (Number.isFinite(savedFill)) fillRingAmplitudes(clamp(savedFill, 1, 5));
+    for (const [name, [min, max]] of Object.entries(synthesisRanges)) {
+      const value = saved?.synthesis?.[name];
+      if (Number.isFinite(value)) ui[name].value = clamp(value, min, max);
+    }
+    // Before the ring voice existed, saved sessions without a mode used Manual.
+    if (saved && !saved.synthesis?.['waveform-mode']) ui['waveform-mode'].value = 'manual';
+    for (const [name, choices] of Object.entries(synthesisChoices)) {
+      const value = saved?.synthesis?.[name];
+      if (choices.includes(value)) ui[name].value = value;
+    }
+    const legacyWave = synthesis.waveforms.indexOf(saved?.synthesis?.waveform);
+    if (legacyWave >= 0) ui.waveform.value = 100 * legacyWave;
+    manualWaveform = number('waveform');
     if (isControlled()) ui.autonomous.checked = true;
     reflectRingState();
     configureWaveform();
     reflectEvolution();
     reflectPlayback();
-    setSong(demo);
+    setSong(target, midiSettings);
     if (isPhotonic()) setPlayDisabled(false);
     createPhotonicGrid();
     reflectPhotonicControls();
   }
 
+  function restore() {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(settingsStorage)); } catch {
+      // The sequencer is also usable in browsers with storage disabled.
+    }
+    applySettings(saved);
+  }
+
+  const snapshotLayout = ({ positions, added, removed }) => ({
+    positions: Object.fromEntries(positions), added: [...added], removed: [...removed],
+  });
+
+  function snapshotSettings() {
+    return {
+      ...Object.fromEntries(Object.entries(choiceSettings).map(([key, [name]]) => [key, ui[name].value])),
+      ...Object.fromEntries(Object.entries(toggleSettings).map(([key, name]) => [key, ui[name].checked])),
+      ...Object.fromEntries(Object.entries(numericSettings).map(([key, [name]]) => [key, number(name)])),
+      omegaT: number('evolution-duration'),
+      initialConfiguration: ui['initial-configuration'].value,
+      autonomousPitches: [...autonomousSetup.added],
+      autonomousPositions: Object.fromEntries(autonomousSetup.positions),
+      synthesis: Object.fromEntries([
+        ...Object.keys(synthesisRanges).map(name => [name, number(name)]),
+        ...Object.keys(synthesisChoices).map(name => [name, ui[name].value]),
+        ['waveform', manualWaveform],
+      ]),
+      ...snapshotLayout(demoSetup),
+    };
+  }
+
   function save() {
     try {
-      localStorage.setItem('rydberg-sequencer-v1', JSON.stringify({
-        instrument: ui.instrument.value, photonicPreset: ui['photonic-preset'].value,
-        photonicPhase: Number(ui['photonic-phase'].value), photonicMixing: Number(ui['photonic-mixing'].value),
-        photonicDistinguishable: ui['photonic-distinguishable'].checked,
-        autonomous: isAutonomous(), omegaT: Number(ui['evolution-duration'].value),
-        initialConfiguration: ui['initial-configuration'].value,
-        autonomousPitches: [...autonomousSetup.added],
-        autonomousPositions: Object.fromEntries(autonomousSetup.positions),
-        flip: Number(ui.flip.value), dephase: ui.dephase.checked, loop: ui.loop.checked,
-        carry: ui.carry.checked,
-        measurementMode: ui['measurement-mode'].value, strength: Number(ui.strength.value),
-        evolution: ui.evolution.value,
-        tailStrength: Number(ui['tail-strength'].value),
-        globalDetuning: Number(ui['global-detuning'].value),
-        controlCoupling: selectedCoupling(),
-        gate: Number(ui.gate.value), release: Number(ui.release.value), volume: Number(ui.volume.value),
-        tempo: Number(ui.tempo.value),
-        synthesis: Object.fromEntries([
-          ...Object.keys(synthesisRanges).map(name => [name, Number(ui[name].value)]),
-          ...Object.keys(synthesisChoices).map(name => [name, ui[name].value]),
-          ['waveform', manualWaveform],
-        ]),
-        positions: Object.fromEntries(demoSetup.positions), added: [...demoSetup.added], removed: [...demoSetup.removed],
-      }));
+      localStorage.setItem(settingsStorage, JSON.stringify(snapshotSettings()));
     } catch {
       // Playback and MIDI loading do not require browser storage.
+    }
+  }
+
+  function checkSetting(valid, name) {
+    if (!valid) throw new Error('Invalid settings field “' + name + '”.');
+  }
+
+  function validatePositions(positions, pitches) {
+    return isRecord(positions) && Object.entries(positions).every(([pitch, point]) =>
+      isPitch(+pitch) && String(+pitch) === pitch && (!pitches || pitches.includes(+pitch)) &&
+      isRecord(point) && inRange(point.x, ...boardX) && inRange(point.y, ...boardY));
+  }
+
+  const validPitches = (pitches, limit = maxAtoms) =>
+    Array.isArray(pitches) && pitches.length <= limit && pitches.every(isPitch) && new Set(pitches).size === pitches.length;
+
+  function validateLayout(layout, name) {
+    checkSetting(validPitches(layout.added), name + 'added');
+    checkSetting(validPitches(layout.removed, 128), name + 'removed');
+    checkSetting(validatePositions(layout.positions), name + 'positions');
+  }
+
+  function parseSettings(source) {
+    let file;
+    try { file = JSON.parse(source); } catch {
+      throw new Error('The file contains invalid JSON.');
+    }
+    if (file?.format !== settingsFormat) throw new Error('Choose a Rydberg Sequencer settings file.');
+    if (file.version !== settingsVersion) throw new Error('This settings file version is unsupported.');
+    const { settings, midi } = file;
+    checkSetting(isRecord(settings), 'settings');
+    for (const [key, [, min, max]] of Object.entries(numericSettings)) {
+      checkSetting(inRange(settings[key], min, max), key);
+    }
+    for (const [key, [, choices]] of Object.entries(choiceSettings)) {
+      checkSetting(choices.includes(settings[key]), key);
+    }
+    for (const key of Object.keys(toggleSettings)) checkSetting(typeof settings[key] === 'boolean', key);
+    checkSetting(inRange(settings.omegaT, 1, 48), 'omegaT');
+    checkSetting(typeof settings.initialConfiguration === 'string', 'initialConfiguration');
+    checkSetting(validPitches(settings.autonomousPitches), 'autonomousPitches');
+    checkSetting(validatePositions(settings.autonomousPositions, settings.autonomousPitches), 'autonomousPositions');
+    validateLayout(settings, '');
+    checkSetting(isRecord(settings.synthesis), 'synthesis');
+    for (const [key, [min, max]] of Object.entries(synthesisRanges)) {
+      checkSetting(inRange(settings.synthesis[key], min, max), 'synthesis.' + key);
+    }
+    for (const [key, choices] of Object.entries(synthesisChoices)) {
+      checkSetting(choices.includes(settings.synthesis[key]), 'synthesis.' + key);
+    }
+    if (midi !== null) {
+      checkSetting(isRecord(midi), 'midi');
+      if (Object.hasOwn(midi, 'exampleId')) {
+        checkSetting(clips.some(clip => clip.id === midi.exampleId), 'midi.exampleId');
+      } else {
+        checkSetting(typeof midi.fileName === 'string' && midi.fileName.length > 0, 'midi.fileName');
+        checkSetting(Number.isInteger(midi.fileSize) && inRange(midi.fileSize, 1, midiLimits.bytes), 'midi.fileSize');
+      }
+      checkSetting(Number.isInteger(midi.track) && inRange(midi.track, 0, midiLimits.tracks - 1), 'midi.track');
+      checkSetting(Number.isInteger(midi.phrase) && inRange(midi.phrase, 1, Math.ceil(midiLimits.beats / phraseBeats)), 'midi.phrase');
+      validateLayout(midi, 'midi.');
+    }
+    return file;
+  }
+
+  function snapshotMidi() {
+    if (song === demo) return pendingMidiSettings ?? null;
+    const source = song.exampleId ? { exampleId: song.exampleId } : { fileName: song.fileName, fileSize: song.fileSize };
+    return { ...source, track: number('track'), phrase: number('phrase'), ...snapshotLayout(midiSetup) };
+  }
+
+  function exportSettings() {
+    const status = ui['settings-status'];
+    try {
+      const settings = snapshotSettings();
+      // Use the same default as a reload if the duration is unfinished.
+      if (!inRange(settings.omegaT, 1, 48)) settings.omegaT = clock.omegaT;
+      const json = JSON.stringify({ format: settingsFormat, version: settingsVersion, settings, midi: snapshotMidi() }, null, 2);
+      const url = URL.createObjectURL(new Blob([json + '\n'], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'rydberg-sequencer-settings.json';
+      link.hidden = true;
+      root.append(link);
+      try { link.click(); } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      status.textContent = 'Settings exported.';
+    } catch {
+      status.textContent = 'The settings file could not be exported.';
+    }
+  }
+
+  const matchesMidi = (target, settings) => !target.exampleId &&
+    target.fileName === settings.fileName && target.fileSize === settings.fileSize;
+
+  async function importSettings() {
+    const field = ui['settings-file'];
+    const file = field.files[0];
+    if (!file) return;
+    field.value = '';
+    const request = ++settingsRequest;
+    const status = ui['settings-status'];
+    status.textContent = 'Reading settings…';
+    try {
+      if (file.size > maxSettingsBytes) throw new Error('Choose a settings file under 256 KiB.');
+      const source = await file.text();
+      if (request !== settingsRequest) return;
+      const { settings, midi } = parseSettings(source);
+      const example = midi?.exampleId && clips.find(clip => clip.id === midi.exampleId);
+      const target = example ? exampleSong(example) : midi && matchesMidi(song, midi) ? song : demo;
+      finishDrag(false);
+      stop();
+      closeEndingPreview();
+      nextFileRequest();
+      pendingMidiSettings = midi && target === demo ? midi : undefined;
+      ui.file.value = '';
+      showError('');
+      if (example) {
+        ui.example.value = example.id;
+        reflectExample();
+      }
+      applySettings(settings, target, target === demo ? undefined : midi);
+      save();
+      status.textContent = pendingMidiSettings
+        ? 'Settings imported. Load “' + pendingMidiSettings.fileName + '” to restore its MIDI layout.'
+        : 'Settings imported.';
+    } catch (error) {
+      if (request === settingsRequest) status.textContent = error.message || 'The settings file could not be opened.';
     }
   }
 
@@ -1906,7 +2064,15 @@
       const buffer = await file.arrayBuffer();
       if (request !== fileRequest) return;
       const target = await parseImportedMidi(buffer);
-      if (request === fileRequest) setSong({ ...target, fileName: file.name });
+      if (request === fileRequest) {
+        const uploaded = { ...target, fileName: file.name, fileSize: file.size };
+        const settings = pendingMidiSettings && matchesMidi(uploaded, pendingMidiSettings) ? pendingMidiSettings : undefined;
+        setSong(uploaded, settings);
+        if (settings) {
+          pendingMidiSettings = undefined;
+          ui['settings-status'].textContent = 'MIDI layout restored.';
+        }
+      }
     } catch (error) {
       if (request !== fileRequest) return;
       showError(error.message || 'The MIDI file could not be opened.');
@@ -2066,6 +2232,7 @@
   });
   window.addEventListener('pagehide', () => {
     nextFileRequest();
+    settingsRequest++;
     exportController?.abort();
     stop();
     closeEndingPreview();
@@ -2076,6 +2243,9 @@
   ui['export-size-note'].textContent = `One minute of WAV audio uses about ${exportSize(1)} of storage.`;
   ui['export-wav'].addEventListener('click', exportMusic);
   ui['cancel-export'].addEventListener('click', () => exportController?.abort());
+  ui['import-settings'].addEventListener('click', () => ui['settings-file'].click());
+  ui['settings-file'].addEventListener('change', importSettings);
+  ui['export-settings'].addEventListener('click', exportSettings);
   if (!canExport) ui['export-status'].textContent = 'WAV export is unavailable in this browser.';
   ui.example.replaceChildren(...clips.map(clip => new Option(clip.title, clip.id)));
   reflectExample();
