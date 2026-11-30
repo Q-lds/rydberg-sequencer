@@ -55,11 +55,18 @@
       <button type="button" role="tab" id="reference-tab" aria-controls="reference" aria-selected="false" tabindex="-1">Reference</button>
     </div>
     <div id="sequencer" role="tabpanel" aria-labelledby="sequencer-tab">
-    <div class="settings-transfer">
-      <p data-ui="settings-status" class="subtle" role="status"></p>
-      <button data-ui="import-settings" type="button">Import settings</button>
-      <button data-ui="export-settings" type="button">Export settings</button>
-      <input data-ui="settings-file" type="file" accept=".json,application/json" hidden>
+    <div class="sequencer-toolbar">
+      <div class="transport" role="group" aria-label="Playback">
+        <button data-ui="play" class="primary" type="button">Play phrase</button>
+        <button data-ui="live" type="button">Play live</button>
+        <button data-ui="flip-now" class="flip-action" type="button" disabled>Flip now</button>
+      </div>
+      <div class="settings-transfer">
+        <p data-ui="settings-status" class="subtle" role="status"></p>
+        <button data-ui="import-settings" type="button">Import settings</button>
+        <button data-ui="export-settings" type="button">Export settings</button>
+        <input data-ui="settings-file" type="file" accept=".json,application/json" hidden>
+      </div>
     </div>
     <div class="workspace" data-ui="workspace">
       <div class="instrument-column">
@@ -613,9 +620,9 @@
           <div class="evolution-control">
             <span class="parameter-name">
               <label for="rydberg-evolution">Hamiltonian</label>
-              <button class="parameter-help" type="button" aria-label="Help for Hamiltonian" data-parameter-help="Chooses the physical rules for the atomic simulation, including how the drive and atom interactions shape the probabilities of different chords.">?</button>
+              <button class="parameter-help" type="button" aria-label="Help for Hamiltonian" data-parameter-help="In Autonomous playback, every sampled excited atom plays its pitch. MIDI playback uses the sample to choose among the notes available at that step.">?</button>
             </span>
-            <select id="rydberg-evolution" data-ui="evolution" aria-describedby="evolution-help">
+            <select id="rydberg-evolution" data-ui="evolution" aria-describedby="hamiltonian-help evolution-help">
               <option value="resonant">Resonant blockade</option>
               <option value="detuned">Detuned blockade</option>
               <option value="staggered">Alternating detuning</option>
@@ -624,8 +631,9 @@
               <option value="rydberg">Full Rydberg</option>
               <option value="controlled">Quantum-controlled reversal</option>
             </select>
+            <p id="hamiltonian-help" class="subtle">The Hamiltonian describes how the drive flips atoms between their ground and excited states and how the atoms interact. It sets how the odds of each chord or rest change over time.</p>
+            <p id="evolution-help" data-ui="evolution-help" class="subtle" aria-live="polite"></p>
           </div>
-          <p id="evolution-help" data-ui="evolution-help" class="subtle" aria-live="polite"></p>
           <figure class="drive-sketch" data-ui="drive-sketch" hidden>
             <svg viewBox="0 0 300 103" role="img" aria-labelledby="drive-title" aria-describedby="drive-description">
               <title id="drive-title" data-ui="drive-title"></title>
@@ -654,7 +662,7 @@
                 <text class="drive-pair-status" data-ui="drive-pair-label" y="38"></text>
               </g>
             </svg>
-            <figcaption><strong data-ui="drive-scope"></strong> Filled dots mark excited atoms. Along each line the drive can flip one atom on or off. The Hamiltonian sets how the chances of these note patterns change between ticks.</figcaption>
+            <figcaption><strong data-ui="drive-scope"></strong> Filled dots mark excited atoms. Each line shows a flip of one atom.</figcaption>
           </figure>
           <div class="strength-controls" data-ui="tail-controls" hidden>
             <div class="section-heading">
@@ -791,11 +799,6 @@
               <label for="rydberg-carry">Carry measured ending into next loop</label>
               <button class="parameter-help" type="button" aria-label="Help for Carry measured ending into next loop" data-parameter-help="Starts the next loop in the atom configuration measured at the end of the previous loop. Turn it off to start each loop with every atom off.">?</button>
             </div>
-          </div>
-          <div class="transport">
-            <button data-ui="play" class="primary" type="button">Play phrase</button>
-            <button data-ui="live" type="button">Play live</button>
-            <button data-ui="flip-now" class="flip-action" type="button" disabled>Flip now</button>
           </div>
           <div class="audio-export">
             <div class="transport">

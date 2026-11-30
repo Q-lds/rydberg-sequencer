@@ -10,19 +10,19 @@
   const rydbergShiftAt5um = 865723 / (4 * minRydbergSpacing ** 6);
   const evolutions = Object.freeze({
     resonant: Object.freeze({ name: 'Resonant blockade', blockade: true, detuned: false,
-      description: 'Uniform resonant drive. Linked atoms cannot both be on.' }),
+      description: 'The drive is tuned to the atoms’ resonance. Solid links rule out playing both pitches in a single sample. Move linked atoms apart to make those chords possible. Release tails can still overlap across samples.' }),
     detuned: Object.freeze({ name: 'Detuned blockade', blockade: true, detuned: true,
-      description: 'Uniform drive with an excitation offset of Δ = Ω/2. Linked atoms cannot both be on.' }),
+      description: 'The drive is offset from resonance by the same amount for every atom (Δ = Ω/2). This changes the odds of chords and rests over time. Solid links still rule out pairs.' }),
     staggered: Object.freeze({ name: 'Alternating detuning', blockade: true, detuned: true,
-      description: 'Detuning alternates +Δ, −Δ by ascending pitch, starting with +Δ on the lowest pitch. Δ = Ω/2.' }),
+      description: 'The energy offset alternates +Ω/2 and −Ω/2 in ascending pitch order, starting positive on the lowest note. This changes the odds of allowed chords. Solid links still rule out pairs.' }),
     independent: Object.freeze({ name: 'Independent atoms', blockade: false, detuned: false,
-      description: 'Each atom oscillates independently. Blockade is off, so any combination of notes is allowed.' }),
+      description: 'Spacing has no effect because the atoms evolve independently. They share the same drive, so their excitation chances can peak together and all pitches can play in one chord.' }),
     'long-range': Object.freeze({ name: 'Blockade + long-range tails', blockade: true, detuned: false, interactions: true,
-      description: 'Ideal short-range blockade plus repulsive 1/r⁶ interactions between every more distant pair. Drag atoms to tune the coupling.' }),
+      description: 'Solid links still rule out pairs. Farther apart, atoms can play together, and their weaker interaction changes the odds of chords and rests. Dashed lines show those interactions.' }),
     rydberg: Object.freeze({ name: 'Full Rydberg', blockade: false, detuned: true,
-      description: 'All atom pairs interact through 1/r⁶ shifts. Close pairs can still both excite. Global detuning shifts each excited atom’s energy.' }),
+      description: 'Every pair interacts, more strongly at shorter distances. Nearby pitches can still play together. Move atoms or adjust Global detuning to change the odds of those chords.' }),
     controlled: Object.freeze({ name: 'Quantum-controlled reversal', blockade: true, detuned: false,
-      description: 'One auxiliary qubit coherently controls the sign of the resonant blockade drive. Listen in Autonomous playback.' }),
+      description: 'A silent controller qubit can reverse the drive and change which chords are likely. At zero Controller coupling, the array follows ordinary resonant blockade.' }),
   });
 
   function gridPoints(count) {

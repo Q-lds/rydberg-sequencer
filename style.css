@@ -341,12 +341,11 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .field, .controls { gap: .55rem; }
 }
 @media (max-width: 960px) {
-  .workspace { grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); grid-template-areas: "board state" "music music" "controls controls" "library library"; }
-  .right-rail { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); align-items: start; }
+  .workspace { grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); }
 }
 @media (max-width: 640px) {
-  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "board" "music" "state" "controls" "library"; }
-  .right-rail, .quick-start, .guide-steps { grid-template-columns: minmax(0, 1fr); }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "board" "controls" "music" "state" "library"; }
+  .quick-start, .guide-steps { grid-template-columns: minmax(0, 1fr); }
   .quick-start { gap: .8rem; }
   .guide-step > summary span { display: block; margin-left: 1rem; }
 }
@@ -360,7 +359,6 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   grid-template-columns: minmax(0, 1.3fr) minmax(290px, 1fr);
   grid-template-areas: "board controls" "music controls" "error error";
 }
-.photonic-workspace > .right-rail { grid-template-columns: minmax(0, 1fr); }
 .photonic-workspace .error { grid-area: error; }
 .photonic-guide .quick-start { padding-bottom: 0; border-bottom: 0; }
 @media (min-width: 900px) {
@@ -377,9 +375,10 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 .view-tabs button { border: 0; border-radius: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: .55rem .2rem; font-size: 1rem; }
 .view-tabs button[aria-selected="true"] { color: var(--cyan); border-bottom-color: currentColor; }
 .view-tabs button:focus-visible { outline-offset: -2px; }
-.settings-transfer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem; margin-bottom: .9rem; }
-.settings-transfer p { flex: 1 1 16rem; overflow-wrap: anywhere; }
-.settings-transfer p:empty { flex-basis: 0; }
+.sequencer-toolbar, .settings-transfer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sequencer-toolbar { margin-bottom: .9rem; }
+.settings-transfer { min-width: 0; justify-content: flex-end; margin-inline-start: auto; }
+.settings-transfer p { max-width: 100%; overflow-wrap: anywhere; }
 #reference { max-width: 68rem; margin-inline: auto; }
 .reference-intro { padding: clamp(.5rem, 2.5vw, 2rem) 0 1.4rem; }
 .reference-intro h2 { font-size: clamp(1.75rem, 3vw, 2.4rem); letter-spacing: -.04em; }

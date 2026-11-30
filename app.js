@@ -255,7 +255,7 @@
     for (const key of ['midi-panel', 'demo', 'phase-controls', 'phase-parameter-help', 'flip-value', 'flip-help', 'timeline', 'timeline-labels',
       'readout-controls', 'dephase-control', 'ending-panel', 'live', 'flip-now']) ui[key].hidden = autonomous || photonic;
     reflectMeasurementControls();
-    ui['transport-heading'].textContent = autonomous || photonic ? 'Playback' : 'Phase flip';
+    ui['transport-heading'].textContent = autonomous || photonic ? 'Audio export' : 'Phase flip';
     ui.play.textContent = autonomous && !photonic ? 'Play' : 'Play phrase';
     ui['autonomous-error'].textContent = '';
     ui['autonomous-error'].hidden = true;
@@ -572,7 +572,8 @@
   function reflectEvolution() {
     const evolution = evolutions[ui.evolution.value];
     const fullRydberg = ui.evolution.value === 'rydberg';
-    ui['evolution-help'].textContent = evolution.description;
+    const help = ui['evolution-help'];
+    if (help.textContent !== evolution.description) help.textContent = evolution.description;
     ui['tail-controls'].hidden = !evolution.interactions;
     ui['detuning-controls'].hidden = !fullRydberg;
     ui['controller-controls'].hidden = !isControlled();
